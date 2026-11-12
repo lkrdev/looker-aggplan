@@ -1,0 +1,36 @@
+priority,name,type,domain,time_grain,dimensions,measures,filters,covered_db_runs,covered_db_runtime_s,marginal_db_runs,marginal_db_runtime_s,est_rows,est_rows_source,notes
+1,order_items__date__wide,wide,order_items,date,"order_items.created_date
+order_items.status
+users.country","order_items.average_sale_price
+order_items.count
+order_items.total_gross_margin
+order_items.total_sale_price",,550,903.334,550,903.334,7662,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone). | Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+2,order_items__date__scoped_created_date_90_days_categor,scoped,order_items,date,"order_items.created_date
+products.category",order_items.count,"order_items.created_date: 90 days
+products.category: Accessories,Blazers & Jackets,Fashion Hoodies & Sweatshirts,Pants,Shorts,Sweaters",153,319.824,153,319.824,522,estimate,"Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate. | Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone). | Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+3,order_items__order_items_users__none__scoped_created_date_14d310,scoped,order_items_users,,"users.approx_location
+users.gender","order_items.average_spend_per_user
+order_items.total_sale_price
+users.count",order_items.created_date: 90 days,109,250.741,109,250.741,21547,estimate,Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Includes building-block measures for number measures: order_items.average_spend_per_user
+4,order_items__none__scoped_created_date_90_days,scoped,order_items,,,"order_items.30_day_repeat_purchase_rate
+order_items.count
+order_items.count_with_repeat_purchase_within_30d",order_items.created_date: 90 days,136,214.838,136,214.838,1,estimate,Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Includes building-block measures for number measures: order_items.30_day_repeat_purchase_rate
+5,order_items__order_items_user_order_facts__none__scoped_c_0c98b8,scoped,order_items_user_order_facts,,users.traffic_source,"order_items.average_sale_price
+user_order_facts.average_lifetime_orders",order_items.created_date: 90 days,245,339.774,111,186.097,5,estimate,Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
+6,order_items__order_items_by_users__date__wide,wide,order_items_by_users,date,"order_items.created_date
+order_items.status
+users.gender
+users.traffic_source","order_items.count
+order_items.total_sale_price",,427,795.099,124,152.703,25752,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone). | Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+7,order_items__year__wide,wide,order_items,year,"order_items.created_year
+products.brand
+products.category
+products.department","order_items.count
+order_items.total_sale_price",,175,387.035,43,136.143,17551,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone). | Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+8,order_items__users__none__scoped_months_since_signup_0_12_cre,scoped,users,,"order_items.months_since_signup
+users.traffic_source",users.count,"order_items.months_since_signup: [0, 12]
+users.created_month: 12 months",117,135.304,117,135.304,60,estimate,Relative date filter (users.created_month: 12 months): use a datagroup that rebuilds at least daily so the window stays accurate. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
+9,order_items__users__none__scoped_created_date_90_days_created,scoped,users,,,users.count,"order_items.created_date: 90 days
+users.created_date: 7 days",116,116.436,116,116.436,1,estimate,Relative date filter (order_items.created_date: 90 days; users.created_date: 7 days): use a datagroup that rebuilds at least daily so the window stays accurate. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
+10,order_items__none__scoped_created_date_90_days_brand_r,scoped,order_items,,,order_items.average_sale_price,"order_items.created_date: 90 days
+products.brand: Ray-Ban",76,86.105,76,86.105,1,estimate,Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate.

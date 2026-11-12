@@ -1,0 +1,34 @@
+[project]
+name = "looker-aggplan"
+version = "0.1.0"
+description = "Profile Looker explore query history and recommend aggregate awareness table specs (uses looker-cli)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "typer>=0.12",
+  "pydantic>=2.6",
+  "pandas>=2.1",
+  "pyarrow>=14",
+  "networkx>=3.2",
+  "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+aggplan = "aggplan.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aggplan"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

@@ -1,0 +1,78 @@
+Query ID,Query Fields,Query Filters,Query Pivots,Query Custom Fields,Query Query Timezone,History Result Source,History Query Run Count,History Total Runtime in Seconds
+6540,"[""fct_game_sessions.crash_rate""]",,,,,query,33,48.608158349990845
+6537,"[""fct_game_sessions.average_session_duration_minutes""]",,,,,query,33,50.57386136054993
+6598,"[""fct_game_sessions.session_status"",""fct_game_sessions.count""]",,,,,query,32,50.07535219192505
+6595,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]",,,,,query,29,47.18090081214905
+6592,"[""fct_game_sessions.session_month"",""fct_game_sessions.count""]","{""fct_game_sessions.session_month"":""12 months ago for 12 months""}",,,,query,29,49.78111457824707
+6599,"[""dim_players.platform"",""fct_game_sessions.unique_active_players""]",,,,,query,29,51.90495276451111
+6600,"[""fct_game_sessions.game_mode"",""dim_players.platform"",""fct_game_sessions.unique_active_players"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate"",""fct_game_sessions.completion_rate""]",,,,,query,29,53.02422070503235
+6594,"[""fct_game_sessions.session_month"",""fct_game_sessions.unique_active_players""]","{""fct_game_sessions.session_month"":""12 months ago for 12 months""}",,,,query,29,49.72844195365906
+6596,"[""fct_game_sessions.session_date"",""fct_game_sessions.unique_active_players""]","{""fct_game_sessions.session_date"":""90 days""}",,,,query,29,46.35740685462952
+6410,"[""fct_game_sessions.unique_active_players""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,24,0.7782349586486816
+6411,"[""fct_game_sessions.average_session_duration_minutes""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,24,0.8247373104095459
+6412,"[""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,24,0.7139179706573486
+6409,"[""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,24,0.7707290649414062
+6472,"[""fct_game_sessions.game_mode"",""fct_game_sessions.app_version"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,23,1.1034443378448486
+6470,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,23,0.8121182918548584
+6502,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,14,0.4445338249206543
+6501,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,14,0.4702417850494385
+6469,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,9,0.45362114906311035
+6471,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,9,0.3955659866333008
+6559,"[""fct_game_sessions.session_status"",""fct_game_sessions.count""]",,,,,query,7,8.175200939178467
+6575,"[""fct_game_sessions.average_fps""]",,,,,query,6,6.861704111099243
+6577,"[""fct_game_sessions.average_ping""]",,,,,query,6,8.447523832321167
+6536,"[""fct_game_sessions.count""]",,,,,query,6,7.49320912361145
+6589,"[""fct_game_sessions.total_playtime_hours""]",,,,,query,5,5.436796188354492
+6590,"[""fct_game_sessions.completion_rate""]",,,,,query,5,6.11766242980957
+6564,"[""fct_game_sessions.game_mode"",""dim_players.device_tier"",""dim_players.platform"",""fct_game_sessions.app_version"",""fct_game_sessions.unique_active_players"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.average_ping"",""fct_game_sessions.completion_rate"",""fct_game_sessions.crash_rate""]",,,,,query,4,5.707463026046753
+6542,"[""fct_game_sessions.unique_active_players""]",,,,,query,4,5.427979469299316
+6557,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]",,,,,query,4,5.342690944671631
+6555,"[""fct_game_sessions.session_date"",""fct_game_sessions.unique_active_players""]",,,,,query,4,5.4271156787872314
+6582,"[""fct_game_sessions.game_mode"",""dim_players.platform"",""fct_game_sessions.unique_active_players"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate"",""fct_game_sessions.completion_rate""]",,,,,query,3,4.087361574172974
+6565,"[""fct_game_sessions.session_month"",""fct_game_sessions.unique_active_players""]",,,,,query,3,3.659067153930664
+6366,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.7165157794952393
+6365,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.458325147628784
+6604,"[""fct_game_sessions.game_mode"",""dim_players.device_tier"",""dim_players.platform"",""fct_game_sessions.app_version"",""fct_game_sessions.unique_active_players"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.average_ping"",""fct_game_sessions.completion_rate"",""fct_game_sessions.crash_rate""]",,,,,query,3,4.220984935760498
+6584,"[""dim_players.device_tier"",""fct_game_sessions.average_ping""]",,,,,query,3,3.5181097984313965
+6601,"[""dim_players.device_tier"",""fct_game_sessions.average_ping""]",,,,,query,3,5.404256582260132
+6566,"[""fct_game_sessions.session_month"",""fct_game_sessions.count""]",,,,,query,3,3.3214237689971924
+6362,"[""fct_game_sessions.unique_active_players""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.7575199604034424
+6367,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.3901937007904053
+6585,"[""fct_game_sessions.app_version"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]",,,,,query,3,3.084195375442505
+6368,"[""fct_game_sessions.game_mode"",""fct_game_sessions.app_version"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.500401735305786
+6361,"[""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,5.120853424072266
+6364,"[""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.2114031314849854
+6583,"[""dim_players.device_tier"",""fct_game_sessions.average_fps""]",,,,,query,3,3.2349798679351807
+6581,"[""dim_players.platform"",""fct_game_sessions.unique_active_players""]",,,,,query,3,3.508746862411499
+6602,"[""dim_players.device_tier"",""fct_game_sessions.average_fps""]",,,,,query,3,3.8884379863739014
+6603,"[""fct_game_sessions.app_version"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]",,,,,query,3,3.545553207397461
+6363,"[""fct_game_sessions.average_session_duration_minutes""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,3,3.266602039337158
+6412,"[""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,2,2.8219573497772217
+6572,"[""fct_game_sessions.session_month""]",,,,,query,2,2.214646816253662
+6409,"[""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,2,2.8240346908569336
+6541,"[""fct_game_sessions.session_date""]",,,,,query,2,2.1783320903778076
+6410,"[""fct_game_sessions.unique_active_players""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,2,2.8200740814208984
+6411,"[""fct_game_sessions.average_session_duration_minutes""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,2,2.535837173461914
+6472,"[""fct_game_sessions.game_mode"",""fct_game_sessions.app_version"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.5946969985961914
+6493,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6578,"[""dim_players.device_tier""]",,,,,query,1,1.1443579196929932
+6415,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.6046881675720215
+6494,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6574,"[""fct_game_sessions.session_start_hour_of_day""]",,,,,query,1,0
+6413,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6539,"[""fct_game_sessions.game_mode""]",,,,,query,1,1.424523115158081
+6534,"[""fct_game_sessions.count"",""fct_game_sessions.active_players_count"",""fct_game_sessions.average_session_duration_minutes""]",,,,,query,1,3.4581329822540283
+6416,"[""fct_game_sessions.game_mode"",""fct_game_sessions.app_version"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6414,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.425257921218872
+6415,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6470,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.0824439525604248
+6501,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.1482129096984863
+6413,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.7096610069274902
+6414,"[""fct_game_sessions.game_mode"",""fct_game_sessions.count""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6416,"[""fct_game_sessions.game_mode"",""fct_game_sessions.app_version"",""fct_game_sessions.count"",""fct_game_sessions.average_session_duration_minutes"",""fct_game_sessions.average_fps"",""fct_game_sessions.crash_rate""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.8669459819793701
+6496,"[""fct_game_sessions.session_month"",""fct_game_sessions.count"",""fct_game_sessions.total_playtime_hours""]","{""fct_game_sessions.session_date"":""365 days""}",,,,cache,1,0
+6502,"[""fct_game_sessions.app_version"",""fct_game_sessions.crash_rate"",""fct_game_sessions.average_ping""]","{""fct_game_sessions.session_date"":""365 days""}",,,,query,1,1.0608861446380615
+6553,"[""fct_game_sessions.session_month""]",,,,,query,1,1.8492329120635986
+6568,"[""dim_players.platform""]",,,,,query,1,1.171609878540039
+6576,"[""fct_game_sessions.app_version""]",,,,,query,1,1.200613021850586
+6532,"[""fct_game_sessions.total_sessions"",""fct_game_sessions.total_active_players"",""fct_game_sessions.avg_session_duration_minutes""]",,,,,query,1,0.220192

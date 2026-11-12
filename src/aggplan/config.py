@@ -1,0 +1,97 @@
+"""Configuration (aggplan.yaml + CLI overrides)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+
+
+class LookerConfig(BaseModel):
+    profile: str | None = None
+    port: str | None = None
+    binary: str = "looker-cli"
+    timeout: int = 120
+    token_file: bool = False
+
+
+class IngestConfig(BaseModel):
+    days: int = 90
+    chunk_days: int = 7
+    chunk_row_limit: int = 500_000
+    # Parallel chunk fetches (looker-cli subprocesses). Bounded to protect Looker/warehouse.
+    concurrency: int = 4
+    # Above this many raw rows, normalization runs in a process pool.
+    parallel_threshold_rows: int = 1_000_000
+    max_workers: int = 8
+    # history.source values that are not user/analytic workload.
+    exclude_sources: list[str] = Field(
+        default_factory=lambda: ["regenerator", "suggest", "__lookml_test__", "sqlrunner"]
+    )
+    # history.result_source values that mean the database was hit.
+    db_result_sources: list[str] = Field(default_factory=lambda: ["query"])
+    column_map: dict[str, str] = Field(default_factory=dict)
+
+
+class Thresholds(BaseModel):
+    min_runs_any: int = 5
+    min_runs_scoped: int = 50
+    min_scoped_pct: float = 1.0  # % of total DB runs
+    max_dims_wide: int = 15
+    max_rows_wide: int = 5_000_000
+    # An aggregate table must be at least this many times smaller than the explore's
+    # base table (needs base row count from `enrich --probe-cardinality` or `estimate`).
+    min_reduction_factor: float = 10.0
+    max_time_grain: str = "date"
+    max_tables: int = 10
+    target_coverage: float = 80.0  # % of DB runtime
+    max_filter_dim_cardinality: int = 1000
+    top_shapes: int = 5000
+
+
+class AnalyzeConfig(BaseModel):
+    include_dimension_only: bool = False
+    exclude_fields_regex: list[str] = Field(default_factory=list)
+    domain_overrides: dict[str, str] = Field(default_factory=dict)  # view -> domain label
+    louvain_seed: int = 42
+    # Measures the user has (or will) set allow_approximate_optimization: yes on.
+    approximate_measures: list[str] = Field(default_factory=list)
+    hll_dialects: list[str] = Field(
+        default_factory=lambda: [
+            "bigquery_standard_sql",
+            "snowflake",
+            "redshift",
+            "presto",
+            "trino",
+            "databricks",
+            "spark3",
+            "starburst",
+            "athena",
+        ]
+    )
+
+
+class Config(BaseModel):
+    model: str | None = None
+    explore: str | None = None
+    out_dir: str = "./aggplan_out"
+    looker: LookerConfig = Field(default_factory=LookerConfig)
+    ingest: IngestConfig = Field(default_factory=IngestConfig)
+    thresholds: Thresholds = Field(default_factory=Thresholds)
+    analyze: AnalyzeConfig = Field(default_factory=AnalyzeConfig)
+
+    def work_dir(self) -> Path:
+        if not self.model or not self.explore:
+            raise ValueError("model and explore are required (flags or aggplan.yaml)")
+        return Path(self.out_dir) / f"{self.model}__{self.explore}"
+
+
+def load_config(path: str | None) -> Config:
+    if path is None:
+        default = Path("aggplan.yaml")
+        if not default.exists():
+            return Config()
+        path = str(default)
+    data = yaml.safe_load(Path(path).read_text()) or {}
+    return Config.model_validate(data)

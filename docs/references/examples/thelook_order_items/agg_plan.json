@@ -1,0 +1,824 @@
+{
+  "schema_version": 1,
+  "model": "thelook",
+  "explore": "order_items",
+  "generated_at": "2026-11-12T22:15:28+00:00",
+  "window_days": 90,
+  "dialect": "bigquery_standard_sql",
+  "query_timezones": [
+    "America/Los_Angeles",
+    "UTC",
+    "user_timezone"
+  ],
+  "required_fields": [],
+  "base_rows": 310412,
+  "row_cap_wide": 31041,
+  "wide_exclusions": {},
+  "pending_size_checks": [],
+  "thresholds": {
+    "min_runs_any": 5,
+    "min_runs_scoped": 50,
+    "min_scoped_pct": 1.0,
+    "max_dims_wide": 15,
+    "max_rows_wide": 5000000,
+    "min_reduction_factor": 10.0,
+    "max_time_grain": "date",
+    "max_tables": 10,
+    "target_coverage": 80.0,
+    "max_filter_dim_cardinality": 1000,
+    "top_shapes": 5000,
+    "effective_min_runs_scoped": 50
+  },
+  "summary": {
+    "queries": 1419,
+    "shapes": 82,
+    "total_runs": 13862,
+    "db_runs": 3485,
+    "db_runtime_s": 6620.576,
+    "eligible_db_runs": 2549,
+    "eligible_db_runtime_s": 4535.024,
+    "covered_db_runs": 1535,
+    "covered_db_runtime_s": 2501.525,
+    "covered_db_runs_pct": 44.0,
+    "covered_db_runtime_pct": 37.8
+  },
+  "aggregate_tables": [
+    {
+      "name": "order_items__date__wide",
+      "type": "wide",
+      "domain": "order_items",
+      "priority": 1,
+      "dimensions": [
+        "order_items.created_date",
+        "order_items.status",
+        "users.country"
+      ],
+      "measures": [
+        "order_items.average_sale_price",
+        "order_items.count",
+        "order_items.total_gross_margin",
+        "order_items.total_sale_price"
+      ],
+      "filters": {},
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 12,
+        "variants": 25,
+        "runs_total": 3445,
+        "db_runs": 550,
+        "db_runtime_s": 903.3343000000002
+      },
+      "marginal_coverage": {
+        "shapes": 12,
+        "variants": 25,
+        "runs_total": 3445,
+        "db_runs": 550,
+        "db_runtime_s": 903.3343000000002
+      },
+      "est_rows": 7662,
+      "est_rows_source": "estimate",
+      "reduction_factor": 40.5,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone).",
+        "Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+      ],
+      "example_query_ids": [
+        "1113",
+        "1047",
+        "1104",
+        "1638",
+        "3531"
+      ]
+    },
+    {
+      "name": "order_items__date__scoped_created_date_90_days_categor",
+      "type": "scoped",
+      "domain": "order_items",
+      "priority": 2,
+      "dimensions": [
+        "order_items.created_date",
+        "products.category"
+      ],
+      "measures": [
+        "order_items.count"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days",
+        "products.category": "Accessories,Blazers & Jackets,Fashion Hoodies & Sweatshirts,Pants,Shorts,Sweaters"
+      },
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1120,
+        "db_runs": 153,
+        "db_runtime_s": 319.8239
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1120,
+        "db_runs": 153,
+        "db_runtime_s": 319.8239
+      },
+      "est_rows": 522,
+      "est_rows_source": "estimate",
+      "reduction_factor": 594.7,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone).",
+        "Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+      ],
+      "example_query_ids": [
+        "1105"
+      ]
+    },
+    {
+      "name": "order_items__order_items_users__none__scoped_created_date_14d310",
+      "type": "scoped",
+      "domain": "order_items_users",
+      "priority": 3,
+      "dimensions": [
+        "users.approx_location",
+        "users.gender"
+      ],
+      "measures": [
+        "order_items.average_spend_per_user",
+        "order_items.total_sale_price",
+        "users.count"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 923,
+        "db_runs": 109,
+        "db_runtime_s": 250.74079999999998
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 923,
+        "db_runs": 109,
+        "db_runtime_s": 250.74079999999998
+      },
+      "est_rows": 21547,
+      "est_rows_source": "estimate",
+      "reduction_factor": 14.4,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Includes building-block measures for number measures: order_items.average_spend_per_user"
+      ],
+      "example_query_ids": [
+        "141045"
+      ]
+    },
+    {
+      "name": "order_items__none__scoped_created_date_90_days",
+      "type": "scoped",
+      "domain": "order_items",
+      "priority": 4,
+      "dimensions": [],
+      "measures": [
+        "order_items.30_day_repeat_purchase_rate",
+        "order_items.count",
+        "order_items.count_with_repeat_purchase_within_30d"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1152,
+        "db_runs": 136,
+        "db_runtime_s": 214.8378
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1152,
+        "db_runs": 136,
+        "db_runtime_s": 214.8378
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 310412.0,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Includes building-block measures for number measures: order_items.30_day_repeat_purchase_rate"
+      ],
+      "example_query_ids": [
+        "1112"
+      ]
+    },
+    {
+      "name": "order_items__order_items_user_order_facts__none__scoped_c_0c98b8",
+      "type": "scoped",
+      "domain": "order_items_user_order_facts",
+      "priority": 5,
+      "dimensions": [
+        "users.traffic_source"
+      ],
+      "measures": [
+        "order_items.average_sale_price",
+        "user_order_facts.average_lifetime_orders"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 2,
+        "variants": 2,
+        "runs_total": 2125,
+        "db_runs": 245,
+        "db_runtime_s": 339.77439999999996
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 973,
+        "db_runs": 111,
+        "db_runtime_s": 186.09679999999997
+      },
+      "est_rows": 5,
+      "est_rows_source": "estimate",
+      "reduction_factor": 62082.4,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly."
+      ],
+      "example_query_ids": [
+        "1110",
+        "1104"
+      ]
+    },
+    {
+      "name": "order_items__order_items_by_users__date__wide",
+      "type": "wide",
+      "domain": "order_items_by_users",
+      "priority": 6,
+      "dimensions": [
+        "order_items.created_date",
+        "order_items.status",
+        "users.gender",
+        "users.traffic_source"
+      ],
+      "measures": [
+        "order_items.count",
+        "order_items.total_sale_price"
+      ],
+      "filters": {},
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 8,
+        "variants": 18,
+        "runs_total": 3119,
+        "db_runs": 427,
+        "db_runtime_s": 795.0994000000001
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 5,
+        "runs_total": 984,
+        "db_runs": 124,
+        "db_runtime_s": 152.70339999999996
+      },
+      "est_rows": 25752,
+      "est_rows_source": "estimate",
+      "reduction_factor": 12.1,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone).",
+        "Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+      ],
+      "example_query_ids": [
+        "1113",
+        "1047",
+        "107360",
+        "1643",
+        "3536"
+      ]
+    },
+    {
+      "name": "order_items__year__wide",
+      "type": "wide",
+      "domain": "order_items",
+      "priority": 7,
+      "dimensions": [
+        "order_items.created_year",
+        "products.brand",
+        "products.category",
+        "products.department"
+      ],
+      "measures": [
+        "order_items.count",
+        "order_items.total_sale_price"
+      ],
+      "filters": {},
+      "time_grain": "year",
+      "coverage": {
+        "shapes": 3,
+        "variants": 3,
+        "runs_total": 1093,
+        "db_runs": 175,
+        "db_runtime_s": 387.0346
+      },
+      "marginal_coverage": {
+        "shapes": 2,
+        "variants": 2,
+        "runs_total": 96,
+        "db_runs": 43,
+        "db_runtime_s": 136.1429
+      },
+      "est_rows": 17551,
+      "est_rows_source": "estimate",
+      "reduction_factor": 17.7,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC, user_timezone).",
+        "Queries use several timezones (America/Los_Angeles, UTC, user_timezone); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables."
+      ],
+      "example_query_ids": [
+        "1113",
+        "1056",
+        "141004"
+      ]
+    },
+    {
+      "name": "order_items__users__none__scoped_months_since_signup_0_12_cre",
+      "type": "scoped",
+      "domain": "users",
+      "priority": 8,
+      "dimensions": [
+        "order_items.months_since_signup",
+        "users.traffic_source"
+      ],
+      "measures": [
+        "users.count"
+      ],
+      "filters": {
+        "order_items.months_since_signup": "[0, 12]",
+        "users.created_month": "12 months"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 955,
+        "db_runs": 117,
+        "db_runtime_s": 135.3045
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 955,
+        "db_runs": 117,
+        "db_runtime_s": 135.3045
+      },
+      "est_rows": 60,
+      "est_rows_source": "estimate",
+      "reduction_factor": 5173.5,
+      "notes": [
+        "Relative date filter (users.created_month: 12 months): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly."
+      ],
+      "example_query_ids": [
+        "1107"
+      ]
+    },
+    {
+      "name": "order_items__users__none__scoped_created_date_90_days_created",
+      "type": "scoped",
+      "domain": "users",
+      "priority": 9,
+      "dimensions": [],
+      "measures": [
+        "users.count"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days",
+        "users.created_date": "7 days"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1045,
+        "db_runs": 116,
+        "db_runtime_s": 116.4363
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 1045,
+        "db_runs": 116,
+        "db_runtime_s": 116.4363
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 310412.0,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days; users.created_date: 7 days): use a datagroup that rebuilds at least daily so the window stays accurate.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly."
+      ],
+      "example_query_ids": [
+        "1103"
+      ]
+    },
+    {
+      "name": "order_items__none__scoped_created_date_90_days_brand_r",
+      "type": "scoped",
+      "domain": "order_items",
+      "priority": 10,
+      "dimensions": [],
+      "measures": [
+        "order_items.average_sale_price"
+      ],
+      "filters": {
+        "order_items.created_date": "90 days",
+        "products.brand": "Ray-Ban"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 100,
+        "db_runs": 76,
+        "db_runtime_s": 86.1047
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 100,
+        "db_runs": 76,
+        "db_runtime_s": 86.1047
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 310412.0,
+      "notes": [
+        "Relative date filter (order_items.created_date: 90 days): use a datagroup that rebuilds at least daily so the window stays accurate."
+      ],
+      "example_query_ids": [
+        "10766"
+      ]
+    }
+  ],
+  "approx_opportunities": [
+    {
+      "measure": "users.count",
+      "measure_type": "count_distinct",
+      "db_runs": 443,
+      "db_runtime_s": 1007.402,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on users.count would let wide tables roll it up (~2% error), covering up to 443 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "order_items.order_count",
+      "measure_type": "count_distinct",
+      "db_runs": 133,
+      "db_runtime_s": 650.394,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on order_items.order_count would let wide tables roll it up (~2% error), covering up to 133 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "order_items.count_with_repeat_purchase_within_30d",
+      "measure_type": "count_distinct",
+      "db_runs": 107,
+      "db_runtime_s": 241.873,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on order_items.count_with_repeat_purchase_within_30d would let wide tables roll it up (~2% error), covering up to 107 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "order_items.returned_count",
+      "measure_type": "count_distinct",
+      "db_runs": 30,
+      "db_runtime_s": 35.443,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on order_items.returned_count would let wide tables roll it up (~2% error), covering up to 30 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "order_items.count_last_28d",
+      "measure_type": "count_distinct",
+      "db_runs": 30,
+      "db_runtime_s": 35.443,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on order_items.count_last_28d would let wide tables roll it up (~2% error), covering up to 30 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "order_items.first_purchase_count",
+      "measure_type": "count_distinct",
+      "db_runs": 6,
+      "db_runtime_s": 2.498,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on order_items.first_purchase_count would let wide tables roll it up (~2% error), covering up to 6 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    }
+  ],
+  "uncovered_top_shapes": [
+    {
+      "shape_id": "s9625190b0f",
+      "dimensions": [
+        "users.approx_location",
+        "users.country",
+        "users.gender"
+      ],
+      "measures": [
+        "order_items.average_spend_per_user",
+        "order_items.order_count",
+        "order_items.total_sale_price",
+        "users.count"
+      ],
+      "filter_fields": [
+        "order_items.created_date"
+      ],
+      "measure_class": "exact",
+      "db_runs": 12,
+      "db_runtime_s": 369.192,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "s1782956bae",
+      "dimensions": [
+        "user_order_facts.lifetime_orders",
+        "user_order_facts.lifetime_revenue",
+        "users.age",
+        "users.email",
+        "users.state"
+      ],
+      "measures": [
+        "order_items.30_day_repeat_purchase_rate"
+      ],
+      "filter_fields": [],
+      "measure_class": "exact",
+      "db_runs": 15,
+      "db_runtime_s": 145.518,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "sa5833925ee",
+      "dimensions": [],
+      "measures": [
+        "order_items.30_day_repeat_purchase_rate"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.city"
+      ],
+      "measure_class": "exact",
+      "db_runs": 75,
+      "db_runtime_s": 83.15,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s39c55e84fb",
+      "dimensions": [
+        "users.email",
+        "users.name",
+        "users.state"
+      ],
+      "measures": [
+        "order_items.count",
+        "order_items.total_sale_price"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "products.brand"
+      ],
+      "measure_class": "rollup",
+      "db_runs": 43,
+      "db_runtime_s": 77.272,
+      "reason": "did not fit in a wide table (dims/rows caps) or not selected within max_tables"
+    },
+    {
+      "shape_id": "se334edb223",
+      "dimensions": [],
+      "measures": [
+        "users.count"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.created_date",
+        "users.state"
+      ],
+      "measure_class": "exact",
+      "db_runs": 81,
+      "db_runtime_s": 75.112,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s1e66401c78",
+      "dimensions": [],
+      "measures": [
+        "users.count"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.created_date"
+      ],
+      "measure_class": "exact",
+      "db_runs": 82,
+      "db_runtime_s": 71.78,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s1f02883472",
+      "dimensions": [
+        "users.age_tier"
+      ],
+      "measures": [
+        "order_items.average_sale_price",
+        "order_items.average_spend_per_user"
+      ],
+      "filter_fields": [],
+      "measure_class": "exact",
+      "db_runs": 70,
+      "db_runtime_s": 65.871,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sbc960cdd57",
+      "dimensions": [
+        "order_items.created_date"
+      ],
+      "measures": [
+        "order_items.average_sale_price",
+        "order_items.total_sale_price"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "products.brand"
+      ],
+      "measure_class": "rollup",
+      "db_runs": 42,
+      "db_runtime_s": 64.45,
+      "reason": "did not fit in a wide table (dims/rows caps) or not selected within max_tables"
+    },
+    {
+      "shape_id": "s85d5bd43b3",
+      "dimensions": [],
+      "measures": [
+        "order_items.order_count"
+      ],
+      "filter_fields": [
+        "order_items.status"
+      ],
+      "measure_class": "exact",
+      "db_runs": 18,
+      "db_runtime_s": 59.103,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "s58963df493",
+      "dimensions": [
+        "order_items.months_since_signup",
+        "users.traffic_source"
+      ],
+      "measures": [
+        "users.count"
+      ],
+      "filter_fields": [
+        "order_items.months_since_signup",
+        "users.created_month"
+      ],
+      "measure_class": "exact",
+      "db_runs": 13,
+      "db_runtime_s": 58.978,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "scfaf70f386",
+      "dimensions": [
+        "users.location"
+      ],
+      "measures": [
+        "order_items.total_sale_price",
+        "users.count"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.country"
+      ],
+      "measure_class": "exact",
+      "db_runs": 12,
+      "db_runtime_s": 54.715,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "s9517777caf",
+      "dimensions": [
+        "users.location"
+      ],
+      "measures": [
+        "users.count"
+      ],
+      "filter_fields": [
+        "users.email"
+      ],
+      "measure_class": "exact",
+      "db_runs": 6,
+      "db_runtime_s": 52.847,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "sf7d44721d7",
+      "dimensions": [],
+      "measures": [
+        "order_items.order_count"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.email"
+      ],
+      "measure_class": "exact",
+      "db_runs": 6,
+      "db_runtime_s": 51.829,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50)"
+    },
+    {
+      "shape_id": "sec5b9aa58a",
+      "dimensions": [
+        "products.category"
+      ],
+      "measures": [
+        "order_items.count"
+      ],
+      "filter_fields": [
+        "order_items.created_date",
+        "users.email"
+      ],
+      "measure_class": "rollup",
+      "db_runs": 6,
+      "db_runtime_s": 51.823,
+      "reason": "did not fit in a wide table (dims/rows caps) or not selected within max_tables"
+    },
+    {
+      "shape_id": "s42ce2f9dbe",
+      "dimensions": [],
+      "measures": [
+        "order_items.count"
+      ],
+      "filter_fields": [
+        "order_items.returned_date",
+        "users.email"
+      ],
+      "measure_class": "rollup",
+      "db_runs": 6,
+      "db_runtime_s": 50.963,
+      "reason": "did not fit in a wide table (dims/rows caps) or not selected within max_tables"
+    }
+  ],
+  "excluded": [
+    {
+      "reason": "below_threshold",
+      "queries": 664,
+      "db_runs": 688,
+      "db_runtime_s": 1073.65,
+      "examples": [
+        "1038",
+        "1040",
+        "5710",
+        "1042",
+        "104575"
+      ]
+    },
+    {
+      "reason": "custom_field_or_unknown",
+      "queries": 50,
+      "db_runs": 116,
+      "db_runtime_s": 726.874,
+      "examples": [
+        "141433 (users.approx_location_bin_level)",
+        "141471 (category)",
+        "141474 (category)",
+        "141538 (products.string_message)",
+        "141540 (products.string_message)"
+      ]
+    },
+    {
+      "reason": "dimension_only",
+      "queries": 79,
+      "db_runs": 95,
+      "db_runtime_s": 95.121,
+      "examples": [
+        "100041",
+        "103207",
+        "116250",
+        "127609",
+        "141300"
+      ]
+    },
+    {
+      "reason": "detail_level",
+      "queries": 34,
+      "db_runs": 37,
+      "db_runtime_s": 189.907,
+      "examples": [
+        "107069 (users.id)",
+        "142067 (users.id)",
+        "142068 (users.id)",
+        "142077 (users.id)",
+        "142079 (users.id)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Copy to aggplan.yaml in the directory you run aggplan from (all keys optional).
+# Full key reference: docs/cli-reference.md#configuration-reference
+model: my_model
+explore: my_explore
+looker:
+  profile: "<your-profile>"
+  port: "443"
+thresholds:
+  min_runs_any: 5
+  min_runs_scoped: 50
+  max_tables: 10
+  target_coverage: 80
