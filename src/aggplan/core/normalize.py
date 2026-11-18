@@ -36,8 +36,15 @@ CANONICAL_COLUMNS: dict[str, list[str]] = {
         "historyaverageruntime",
         "averageruntime",
     ],
+    # Optional attribution columns (System Activity sources query, or a user export).
+    "dashboard_id": ["historydashboardid", "dashboardid"],
+    "dashboard_title": ["dashboardtitle"],
+    "look_id": ["historylookid", "lookid"],
+    "look_title": ["looktitle"],
+    "source": ["historysource", "source"],
 }
 REQUIRED = ["fields", "runs"]
+SOURCE_COLUMNS = ["query_id", "kind", "id", "title", "runs_total", "runs_db", "runtime_db"]
 
 NORMALIZED_COLUMNS = [
     "query_id",
@@ -266,6 +273,116 @@ def normalize(
     agg["runs_total"] = agg["runs_total"].astype(int)
     agg["runs_db"] = agg["runs_db"].astype(int)
     return agg[NORMALIZED_COLUMNS]
+
+
+DASHBOARD_KINDS = ("dashboard", "lookml_dashboard")
+
+
+def dashboard_kind(dash_id: str) -> str:
+    """LookML dashboards are recorded as `model::name` string ids."""
+    return "lookml_dashboard" if "::" in dash_id else "dashboard"
+
+
+def dashboard_title(dash_id: str, title: str) -> str:
+    """System Activity's dashboard.title only joins user-defined dashboards."""
+    if title:
+        return title
+    if "::" in dash_id:
+        return f"{dash_id} (LookML dashboard)"
+    return f"Dashboard {dash_id} (untitled or deleted)"
+
+
+def classify_source(dash_id: str, look_id: str, source: str) -> tuple[str, str]:
+    """(kind, id): dashboard | lookml_dashboard | look | explore | api | other."""
+    if dash_id:
+        return dashboard_kind(dash_id), dash_id
+    if look_id:
+        return "look", look_id
+    s = source.lower()
+    if s == "explore":
+        return "explore", ""
+    if s.startswith("api") or s in ("embed", "sdk"):
+        return "api", source
+    return "other", source
+
+
+def extract_sources(
+    df: pd.DataFrame,
+    db_result_sources: list[str],
+    column_map: dict[str, str] | None = None,
+    require_fields: bool = True,
+) -> pd.DataFrame | None:
+    """Runs and runtime per query id x where it ran from (dashboard / look / source).
+
+    None when the input has no attribution columns or no query ids (rows without a
+    query id can't be joined to shapes)."""
+    if df.empty:
+        return None
+    if require_fields:
+        cols = detect_columns(list(df.columns), column_map)
+    else:
+        by_key = {_key(h): h for h in df.columns}
+        cols = {}
+        for c, ks in CANONICAL_COLUMNS.items():
+            hit = next((by_key[k] for k in ks if k in by_key), None)
+            if hit is not None:
+                cols[c] = hit
+    if "query_id" not in cols or not any(c in cols for c in ("dashboard_id", "look_id", "source")):
+        return None
+
+    def col(name: str) -> pd.Series:
+        if name not in cols:
+            return pd.Series("", index=df.index)
+        s = df[cols[name]]
+        return s.astype(str).str.strip().where(~_empty_mask(s), "")
+
+    qid = col("query_id")
+    dash, dtitle, look, ltitle, src = (
+        col("dashboard_id"),
+        col("dashboard_title"),
+        col("look_id"),
+        col("look_title"),
+        col("source"),
+    )
+    runs = _num_series(df[cols["runs"]]).fillna(0.0) if "runs" in cols else 0.0
+    rt = _num_series(df[cols["total_runtime"]]).fillna(0.0) if "total_runtime" in cols else 0.0
+    if "result_source" in cols:
+        db_sources = {x.lower() for x in db_result_sources}
+        is_db = df[cols["result_source"]].astype(str).str.strip().str.lower().isin(db_sources)
+    else:
+        is_db = pd.Series(True, index=df.index)
+    kinds = [classify_source(d, lk, s) for d, lk, s in zip(dash, look, src, strict=True)]
+    out = pd.DataFrame(
+        {
+            "query_id": qid,
+            "kind": [k for k, _ in kinds],
+            "id": [i for _, i in kinds],
+            "title": [
+                (
+                    dashboard_title(i, dt)
+                    if k in DASHBOARD_KINDS
+                    else (lt or f"Look {i}")
+                    if k == "look"
+                    else (s or k)
+                )
+                for (k, i), dt, lt, s in zip(kinds, dtitle, ltitle, src, strict=True)
+            ],
+            "runs_total": runs,
+            "runs_db": pd.Series(runs, index=df.index).where(is_db, 0.0),
+            "runtime_db": pd.Series(rt, index=df.index).where(is_db, 0.0),
+        }
+    )
+    out = out[out["query_id"] != ""]
+    if out.empty:
+        return None
+    agg = (
+        out.groupby(["query_id", "kind", "id", "title"], sort=True)[
+            ["runs_total", "runs_db", "runtime_db"]
+        ]
+        .sum()
+        .reset_index()
+    )
+    return agg[SOURCE_COLUMNS]
 
 
 def _normalize_batch(args) -> pd.DataFrame:

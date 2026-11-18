@@ -29,9 +29,15 @@ from aggplan.core.estimate import (
     sizing_filters,
     spec_key,
 )
-from aggplan.core.normalize import merge_normalized, normalize_parallel, read_table
+from aggplan.core.normalize import (
+    extract_sources,
+    merge_normalized,
+    normalize_parallel,
+    read_table,
+)
 from aggplan.core.propose import build_plan
 from aggplan.core.shapes import Excluded, Shape, build_shapes, norm_tz
+from aggplan.core.triage import rank_explores
 from aggplan.core.warehouse import (
     is_bigquery,
     map_partition_field,
@@ -47,10 +53,12 @@ from aggplan.looker.queries import (
     date_chunks,
     history_body,
     sizing_body,
+    sources_body,
+    triage_bodies,
 )
 from aggplan.models import Plan
 from aggplan.report.csvout import write_csv
-from aggplan.report.markdown import render_markdown
+from aggplan.report.markdown import render_markdown, render_triage
 
 Log = Callable[[str], None]
 
@@ -73,6 +81,7 @@ class Artifacts:
             "shapes": "shapes.parquet",
             "excluded": "excluded.parquet",
             "near_misses": "near_misses.json",
+            "sources": "sources.parquet",
             "domains": "domains.json",
             "plan": "agg_plan.json",
             "estimates": "estimates.json",
@@ -159,11 +168,18 @@ def doctor(client: LookerClient, cfg: Config) -> list[dict]:
 def ingest(cfg: Config, client: LookerClient | None, from_file: str | None, log: Log = _noop):
     art = Artifacts(cfg.work_dir())
     info: dict = {"mode": "file" if from_file else "api"}
+    sources = None
     if from_file:
-        df = _normalize(read_table(from_file), cfg)
+        raw = read_table(from_file)
+        df = _normalize(raw, cfg)
         info["source"] = str(from_file)
         # The file's own date range is unknown; don't label it with --days.
         info["window_days"] = None
+        sources = extract_sources(raw, cfg.ingest.db_result_sources, cfg.ingest.column_map)
+        info["sources"] = {
+            "rows": 0 if sources is None else len(sources),
+            "note": "" if sources is not None else "no dashboard/look/source columns in the file",
+        }
     else:
         assert client is not None
         chunks = date_chunks(cfg.ingest.days, cfg.ingest.chunk_days)
@@ -213,11 +229,67 @@ def ingest(cfg: Config, client: LookerClient | None, from_file: str | None, log:
         info["chunks"] = len(chunks)
         info["fetch_concurrency"] = workers
         info["truncated_chunks"] = sorted(truncated)
+        # 3) One more System Activity query over the whole window: where each query
+        # ran from (dashboard / look / source), for per-table attribution.
+        sources, info["sources"] = _fetch_sources(cfg, client, chunks, log)
+        info["sa_queries"] = 2 * len(chunks)
     df.to_parquet(art.queries, index=False)
+    if sources is not None:
+        sources.to_parquet(art.sources, index=False)
+    else:
+        art.sources.unlink(missing_ok=True)  # never attribute with stale data
     info["queries"] = len(df)
     info["totals"] = _totals(df)
     _write_json(art.ingest_meta, info)
     return info
+
+
+def _fetch_sources(cfg: Config, client: LookerClient, chunks, log: Log):
+    """Where each query ran from, chunked like the history query; chunk rows are
+    concatenated and aggregated by query id x source (sums of runs and runtime)."""
+    if not chunks:
+        return None, {"rows": 0, "note": "empty window", "truncated": False}
+
+    def fetch(ab):
+        a, b = ab
+        body = sources_body(
+            cfg.model, cfg.explore, a, b, cfg.ingest.exclude_sources, cfg.ingest.chunk_row_limit
+        )
+        return a, b, json.loads(client.run_inline(body, fmt="json") or "[]")
+
+    rows: list = []
+    truncated: list[str] = []
+    workers = max(1, min(cfg.ingest.concurrency, len(chunks)))
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for a, b, part in ex.map(fetch, chunks):  # map keeps chunk order
+                rows.extend(part)
+                if len(part) >= cfg.ingest.chunk_row_limit:
+                    truncated.append(f"{a}..{b}")
+    except (LookerCliError, ValueError) as e:
+        log(f"sources query failed ({e}); plans will have no per-dashboard attribution")
+        return None, {"rows": 0, "note": f"sources query failed: {e}", "truncated": False}
+    src = extract_sources(pd.DataFrame(rows), cfg.ingest.db_result_sources, require_fields=False)
+    tail = f" (truncated: {', '.join(truncated)})" if truncated else ""
+    log(f"sources: {len(rows)} rows in {len(chunks)} chunks{tail}")
+    return src, {
+        "rows": len(rows),
+        "chunks": len(chunks),
+        "truncated": bool(truncated),
+        "truncated_chunks": truncated,
+        "note": "",
+    }
+
+
+def load_sources(art: Artifacts) -> dict[str, list[tuple]] | None:
+    if not art.sources.exists():
+        return None
+    out: dict[str, list[tuple]] = {}
+    for r in pd.read_parquet(art.sources).to_dict("records"):
+        out.setdefault(str(r["query_id"]), []).append(
+            (r["kind"], str(r["id"]), str(r["title"]), float(r["runs_db"]), float(r["runtime_db"]))
+        )
+    return out
 
 
 def cached_window_mismatch(cfg: Config) -> str | None:
@@ -576,6 +648,7 @@ def propose(cfg: Config) -> Plan:
         window=ingest_info,
         near_misses=below,
         costs=_read_json(art.costs) if art.costs.exists() else None,
+        sources=load_sources(art),
     )
     if art.validate.exists():
         plan.validation = _read_json(art.validate)
@@ -943,6 +1016,61 @@ def cost_model(
         f"{len(doc['shape_bytes'])} representative queries (one per shape, heaviest variant)"
     )
     log(f"cost model: {doc['note']}")
+    return doc
+
+
+# ---- triage -------------------------------------------------------------------------
+TRIAGE_ROW_LIMIT = 50_000
+
+
+def triage(
+    cfg: Config,
+    client: LookerClient,
+    days: int = 30,
+    top: int = 20,
+    model: str | None = None,
+    log: Log = _noop,
+    include_system_activity: bool = False,
+) -> dict:
+    """Rank explores by DB runtime from System Activity (3 queries, no warehouse)."""
+    chunks = date_chunks(days, days)
+    start, end = chunks[0][0], chunks[-1][1]
+    bodies = triage_bodies(
+        start,
+        end,
+        cfg.ingest.exclude_sources,
+        model,
+        cfg.ingest.db_result_sources,
+        TRIAGE_ROW_LIMIT,
+        include_system_activity,
+    )
+    rows: dict[str, list] = {}
+    for key, body in bodies.items():
+        rows[key] = json.loads(client.run_inline(body, fmt="json") or "[]")
+        log(f"triage {key}: {len(rows[key])} rows")
+    explores = rank_explores(
+        rows["runs"], rows["distinct"], rows["dashboards"], cfg.ingest.db_result_sources, top
+    )
+    port = f" --port {cfg.looker.port}" if cfg.looker.port else ""
+    prof = f" --profile {cfg.looker.profile}" if cfg.looker.profile else " --profile <profile>"
+    for e in explores:
+        e["next_command"] = f"aggplan run{prof}{port} -m {e['model']} -e {e['explore']} --days 90"
+    doc = {
+        "window_days": days,
+        "window_start": str(start),
+        "window_end": str(end),
+        "model": model,
+        "include_system_activity": include_system_activity or bool(model),
+        "sa_queries": len(bodies),
+        "warehouse_queries": 0,
+        "truncated": [k for k, r in rows.items() if len(r) >= TRIAGE_ROW_LIMIT],
+        "explores": explores,
+    }
+    out = Path(cfg.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    _write_json(out / "triage.json", doc)
+    (out / "triage.md").write_text(render_triage(doc))
+    doc["files"] = [str(out / "triage.json"), str(out / "triage.md")]
     return doc
 
 

@@ -10,6 +10,9 @@ and its **`events`** explore (BigQuery), with **default thresholds**:
 - **`estimate --yes`**: 7 warehouse COUNT queries, about 282 GB scanned (the first batch
   was priced at 261 GB by dry run first), plus **44 free dry runs** for the cost model
 
+This run predates per-dashboard attribution, so its tables have no `serves` / `why`
+yet; a re-run adds them (one more System Activity query per `ingest` chunk).
+
 All sizes use binary units, as everywhere in aggplan (GB = 1024³ bytes, TB = 1024⁴).
 
 The workload had 198 distinct queries and 2,650 total runs. Of those, 572 were DB runs

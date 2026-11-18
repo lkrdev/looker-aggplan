@@ -34,9 +34,13 @@ Run each step. Always pass `--json` and parse stdout. Progress logs go to stderr
      (Looker on Google Cloud core).
    - For permission failures, see [troubleshooting](references/troubleshooting.md).
 2. **Confirm scope with the user:** the model and explore, the window (default
-   90 days), and the profile. If they don't know the explore names, run
-   `looker-cli --profile P model ls` and
-   `looker-cli --profile P api lookmlmodel lookml_model <model>`.
+   90 days), and the profile. If the user doesn't name an explore, run triage first
+   and propose the top candidates (DB runtime, cache-hit %, top dashboards), then use
+   the chosen row's `next_command`:
+   ```bash
+   aggplan triage --profile <p> [--port 443] [-m <model>] [--days 30] --json
+   ```
+   It runs 3 System Activity queries and no warehouse queries.
 3. **Run the pipeline**
    ```bash
    aggplan run --profile <p> [--port 443] -m <model> -e <explore> [--days 90] --json
@@ -54,7 +58,9 @@ Run each step. Always pass `--json` and parse stdout. Progress logs go to stderr
    - per table: `timezone` to set, and `match_confidence`; for `needs_dev_check`
      tables give the `confidence_reasons` and say they must be checked in
      Development Mode before counting on them
-   - the table list: name, type, marginal runs and runtime
+   - the table list: name, type, marginal runs and runtime, and the dashboards each
+     table serves (`serves`; `why` is a ready-made one-sentence summary). If
+     `attribution_note` is set, say why dashboards are unknown
    - `approx_opportunities` and the top `uncovered_top_shapes`, each with its reason
 
    Explain the wide vs. scoped distinction in one sentence each (see

@@ -52,6 +52,8 @@ class Thresholds(BaseModel):
     top_shapes: int = 5000
     # Tables adding fewer marginal DB runs per day than this are flagged low_usage.
     min_runs_per_day: float = 0.5
+    # Dashboards / looks / sources listed per table in `serves`.
+    max_serves: int = 5
 
 
 class AnalyzeConfig(BaseModel):

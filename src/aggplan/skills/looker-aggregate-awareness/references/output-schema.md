@@ -24,11 +24,15 @@ Print the full JSON Schema with `aggplan schema`.
 | `.materialization` | Suggested settings (BigQuery partition metadata required): `increment_key` + `increment_offset` (`ceil(late_arrival_days / grain days)`) when the table contains the partition dimension, unless its baked time filters are a closed past range; `partition_keys` and `cluster_keys` (up to 4 most-filtered non-time dimensions) only when estimated bytes per partition ≥ `warehouse.partition_min_gb` |
 | `.runs_per_day`, `.avg_db_runtime_s`, `.low_usage` | Marginal DB runs per day of the window, average DB runtime per marginal run, and whether runs/day is below `thresholds.min_runs_per_day` |
 | `.cumulative_db_runtime_pct`, `.cumulative_db_runs_pct` | Strict coverage of this table plus all higher-priority ones (the coverage curve) |
+| `.serves` | Top dashboards / looks / sources of the covered queries: `kind` (`dashboard`, `lookml_dashboard`, `look`, `explore`, `api`, `other`; sources with no attributed DB runs are left out), `id`, `title`, `queries` (query ids ≈ tiles), `db_runs`/`db_runtime_s` (strict coverage) and `marginal_db_runs`/`marginal_db_runtime_s`. Runs are split over a variant's query ids in proportion to their DB runs, so they add up to the coverage |
+| `.why` | One-sentence stakeholder summary: the main dashboards (runs/day), average DB runtime per run, bytes per run before → after |
 | `.cost` | After `estimate` on BigQuery (free dry runs): `bytes_per_run_before`/`_after`, `query_bytes_avoided`, `build_bytes_full`/`_incremental`, `builds_per_window`, `build_bytes`, `net_bytes`, `runs_per_build`, `payback_runs_per_build`, `priced_db_runs`/`unpriced_db_runs`, `note`. Bytes over the window; null without dry-run support |
 | `.notes` | Developer caveats: datagroup, timezone (the single value to set, and the runs in other timezones it doesn't cover), required fields, exact-match, small-table materialization, and `BLOCKER:` notes (for example, the base table requires a partition filter that the build lacks) |
 | `approx_opportunities` | count_distinct measures that could roll up if approximation were enabled |
 | `uncovered_top_shapes` | The largest shapes the plan doesn't serve, with the reason |
 | `excluded` | Queries skipped, grouped by reason, with example query ids |
+| `dashboards_affected` | Per dashboard (`kind` `dashboard` or `lookml_dashboard`): `tables` serving it, and `covered_db_runs`/`covered_db_runtime_s` summed over the tables' marginal coverage (no double counting) |
+| `attribution_note` | Why `serves` is empty (history came from a file without dashboard/look/source columns) |
 | `cost_summary` | Totals of the cost model: `query_bytes_avoided`, `build_bytes`, `net_bytes`, `dry_runs`, `window_days`, `build_frequency`, `supported`, `note` (null before `estimate`) |
 | `validation` | Last `aggplan validate` result: `workspace`, `queries`, `note`, per-table `verdict` (`PASS`, `FAIL`, `NOT_FOUND`, `OTHER`), `counts`, `reasons` |
 | `nearest_misses` | The largest shapes below `min_runs_any`, with the `min_runs_any` value that would admit each |

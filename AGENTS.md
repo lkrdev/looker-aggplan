@@ -11,6 +11,7 @@
   - `coverage.py`: the coverage predicate (the single source of truth)
   - `propose.py`: wide packing, scoped tables, greedy selection, naming, notes
   - `estimate.py`: sizing through any `LookerClient`
+  - `triage.py`: ranks explores by DB runtime from System Activity rows (`aggplan triage`)
 - `src/aggplan/looker/cli.py` is the **only** module that shells out (to `looker-cli`).
   `looker/fake.py` is the test double. `looker/queries.py` builds the request bodies.
 - `pipeline.py` holds the stage functions that read and write artifacts. `cli.py` is a thin typer layer.

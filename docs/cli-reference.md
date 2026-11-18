@@ -52,6 +52,7 @@ All stage commands read and write files in a per-explore **work directory**:
 ```text
 <out_dir>/<model>__<explore>/        # default: ./aggplan_out/my_model__my_explore/
 ├── queries.parquet      # ingest:  one row per distinct query (runs, DB runs, DB runtime)
+├── sources.parquet      # ingest:  runs/runtime per query id x dashboard / look / source
 ├── ingest_meta.json     # ingest:  mode, window_days + start/end (API), chunks, truncated chunks, totals
 ├── explore_meta.json    # enrich:  raw lookml_model_explore response
 ├── warehouse_meta.json  # enrich (BigQuery): partitioning, clustering, partition range, rows/bytes
@@ -97,7 +98,8 @@ Calls fall into three groups:
 | Command | Looker API calls | System Activity queries | Warehouse queries |
 |---|---|---|---|
 | `doctor` | ≤ 3: `session` and 2 × `lookml_model_explore` (plus a local `looker-cli version`) | 0 | 0 |
-| `ingest` | `ceil(days / chunk_days)` | `ceil(days / chunk_days)` (default 90 / 7 → 13) | 0 |
+| `triage` | 3 | 3 (explore runs/runtime by result source; distinct users/dashboards/looks; top dashboards) | 0 |
+| `ingest` | `2 × ceil(days / chunk_days)` | `ceil(days / chunk_days)` history chunks (default 90 / 7 → 13) + as many sources chunks (→ 26 in total) | 0 |
 | `enrich` | 1 `lookml_model_explore` (+ 6 for metadata on BigQuery) | 0 | 3 `INFORMATION_SCHEMA` queries on BigQuery, otherwise 0 |
 | `enrich --probe-cardinality` | the above + 3–4 per sizing query | 0 | the above + `D`, plus 1 base row count unless BigQuery metadata supplied it (see [enrich](#enrich)) |
 | `estimate --yes` | 3–4 per sizing query, plus 2 per cost-model dry run (≤ `warehouse.max_dry_runs`, default 200) | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known. Cost-model dry runs scan nothing |
@@ -105,7 +107,8 @@ Calls fall into three groups:
 | `analyze`, `propose`, `report`, `schema` | 0 | 0 | 0 |
 
 **Worked example** (the bundled [`gaming` / `events` run](references/examples/gaming_events/README.md),
-90 days, 7-day chunks): `ingest` = 13 System Activity queries. `enrich` ran 3
+90 days, 7-day chunks): `ingest` = 13 System Activity queries (current versions add 13
+sources chunks, so 26). `enrich` ran 3
 `INFORMATION_SCHEMA` queries, which also supplied the base row count. The cardinality
 probe came from an earlier run and was reused, because the data is static; its
 `--price-only` dry runs had priced it at 11 queries / 586.25 GB (56.58 GB with
@@ -286,6 +289,41 @@ aggplan version
 
 Prints the aggplan version. Makes no Looker calls.
 
+### triage
+
+```text
+aggplan triage [-c PATH] [-m MODEL] [--profile P] [--port N] [--out-dir DIR]
+               [--days 30] [--top 20] [--include-system-activity] [--json]
+```
+
+Ranks explores by the **database time** they cause, to pick what to plan (no `-e`
+needed; `-m` restricts to one model). Without `-m`, the `system__activity` model (queries
+about System Activity itself, including aggplan's own) is excluded unless you pass
+`--include-system-activity`. It runs 3 System Activity queries over the window, with the
+same `ingest.exclude_sources` filter as `ingest`:
+
+1. Runs and runtime grouped by `query.model`, `query.view`, `history.result_source`.
+   DB runs/runtime are rows whose result source is in `ingest.db_result_sources`;
+   cache-hit % = `cache` runs / total runs.
+2. `user.count`, `dashboard.count` and `look.count` grouped by explore only. These are
+   count-distinct measures, so they come from their own query instead of being summed
+   across result sources.
+3. DB runs and runtime grouped by explore, `history.dashboard_id` and `dashboard.title`
+   (DB result sources only), for the top 3 dashboards per explore.
+
+Per explore it reports `db_runs`, `db_runtime_s`, `avg_db_runtime_s`, `total_runs`,
+`cache_hit_pct`, `distinct_users`, `dashboards`, `looks`, `top_dashboards` and a
+`next_command` (`aggplan run -m <model> -e <explore> ...`). Each query returns at most
+50,000 rows; queries that hit that limit are listed in `truncated`.
+
+**Looker calls:** 3 System Activity queries, no warehouse queries. **Writes:**
+`<out_dir>/triage.json` (`sa_queries`, `warehouse_queries: 0`, window, `explores`) and
+`<out_dir>/triage.md`.
+
+```bash
+aggplan triage --profile <profile> --port 443 --days 30 --json
+```
+
 ### doctor
 
 ```text
@@ -325,7 +363,7 @@ with total runs, DB runs and DB runtime.
 | `--from-file` | path | – | Read a CSV/JSON history export instead of calling Looker. |
 | `--days` | int | `90` (`ingest.days`) | History window, ending today (inclusive). |
 | `--chunk-days` | int | `7` (`ingest.chunk_days`) | Days per System Activity request. |
-| `--column-map` | str, repeatable | – | For `--from-file`: map a canonical column to your header, e.g. `--column-map runs="History Query Run Count"`. Canonical names: `query_id`, `fields`, `filters`, `pivots`, `dynamic_fields`, `timezone`, `result_source`, `runs`, `total_runtime`. |
+| `--column-map` | str, repeatable | – | For `--from-file`: map a canonical column to your header, e.g. `--column-map runs="History Query Run Count"`. Canonical names: `query_id`, `fields`, `filters`, `pivots`, `dynamic_fields`, `timezone`, `result_source`, `runs`, `total_runtime`, and for attribution `dashboard_id`, `dashboard_title`, `look_id`, `look_title`, `source`. |
 
 Plus [common options](#common-options).
 
@@ -335,9 +373,24 @@ Plus [common options](#common-options).
 `ingest.exclude_sources`. Up to `ingest.concurrency` requests run in parallel. Each
 returns at most `ingest.chunk_row_limit` rows, pre-aggregated by query id (and result
 source). A chunk that hits the limit is listed in `truncated_chunks`. If that happens,
-lower `--chunk-days`. No warehouse queries. With `--from-file`: no Looker calls.
+lower `--chunk-days`. Then a second System Activity query per chunk (same date ranges and
+concurrency) records where each query ran from: `query.id`,
+`history.dashboard_id`, `dashboard.title`, `history.look_id`, `look.title`,
+`history.source`, `history.result_source` with `history.query_run_count` and
+`history.total_runtime`. Chunk rows are concatenated and summed per query id × source
+into `sources.parquet` (DB runs only count rows whose result source is in
+`ingest.db_result_sources`). A chunk that hits `chunk_row_limit` is listed in
+`ingest_meta.json` under `sources.truncated_chunks`, and the plan's `attribution_note`
+says so (affected queries count as `unattributed`). If the query fails, ingest continues
+without attribution. No warehouse queries.
 
-**Writes:** `queries.parquet`, `ingest_meta.json`.
+With `--from-file`: no Looker calls. If the file has dashboard / look / source columns
+(for example `History Dashboard ID`, `Dashboard Title`, `History Look ID`, `Look Title`,
+`History Source`) and query ids, `sources.parquet` is built from it; otherwise plans have
+no attribution and say so (`attribution_note`).
+
+**Writes:** `queries.parquet`, `ingest_meta.json` (with `sa_queries` and `sources`),
+`sources.parquet` (when source data exists; a stale one is removed).
 
 ```bash
 aggplan ingest --profile <profile> --port 443 -m my_model -e my_explore --days 30
@@ -464,6 +517,20 @@ marginal **strict** covered weight until `max_tables` or `target_coverage` is re
   (`cumulative_db_runtime_pct`, `cumulative_db_runs_pct`), shown as a **Coverage curve**
   in `agg_plan.md`. Tables below `thresholds.min_runs_per_day` (0.5) are flagged
   `low_usage` with a note: consider skipping them or a rarely firing datagroup.
+- **Who it serves:** with source data from `ingest`, each table lists `serves`: the top
+  `thresholds.max_serves` (5) dashboards, looks or other sources (`explore`, `api`,
+  `other`) of its covered queries, with strict covered and marginal DB runs/runtime and
+  the number of query ids (≈ tiles). Each variant's runs are split over the sources of
+  its query ids in proportion to their DB runs (runtime by DB runtime), so the parts add
+  up to the table's coverage. Variants without source data count as `unattributed`.
+  Sources with no attributed DB runs (only cache hits) are left out. LookML dashboards
+  (string ids `model::name`, which System Activity's `dashboard.title` doesn't join) get
+  kind `lookml_dashboard` and the title `model::name (LookML dashboard)`; other dashboards
+  without a title show as `Dashboard <id> (untitled or deleted)`.
+  `why` is a one-sentence summary for stakeholders (sources, runs/day, average runtime,
+  bytes per run before → after). **Dashboards affected** in `agg_plan.md`
+  (`dashboards_affected` in JSON) sums the tables' marginal coverage per dashboard, so
+  nothing is counted twice.
 - **Size column:** after `estimate` on BigQuery, `agg_plan.md` shows `bytes/run before →
   table size`. Otherwise it shows `reduction_factor` relabelled as "rows vs full base
   table (not a speed-up)".
@@ -794,6 +861,7 @@ Performance notes:
 | `thresholds.target_coverage` | `80.0` | propose | Stop when this % of DB weight (runtime if available, else runs) is covered. |
 | `thresholds.max_filter_dim_cardinality` | `1000` | propose | Shapes that filter on a non-time field with more distinct values than this are kept out of wide tables, and their filter variants aren't merged into one scoped table. Needs cardinalities. |
 | `thresholds.top_shapes` | `5000` | analyze | Keep only the top N shapes by weight. The rest are excluded as `beyond_top_shapes`. |
+| `thresholds.max_serves` | `5` | propose | Dashboards / looks / sources listed per table in `serves`. |
 | `thresholds.min_runs_per_day` | `0.5` | propose | Tables adding fewer marginal DB runs per day of the window are flagged `low_usage` (note + coverage curve). Needs a known window (API ingest). |
 
 ### `analyze`

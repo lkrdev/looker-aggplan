@@ -24,10 +24,12 @@ from aggplan.models import (
     ApproxOpportunity,
     CostSummary,
     Coverage,
+    DashboardImpact,
     ExcludedGroup,
     Materialization,
     NearMiss,
     Plan,
+    Served,
     Summary,
     TableCost,
     TimezoneShare,
@@ -607,7 +609,9 @@ def build_plan(
     window: dict | None = None,
     near_misses: list[Shape] | None = None,
     costs: dict | None = None,
+    sources: dict[str, list[tuple]] | None = None,
 ) -> Plan:
+    """`sources`: query id -> [(kind, id, title, db_runs, db_runtime_s)] for attribution."""
     warehouse = warehouse or {}
     window = window or {}
     window_days = window.get("window_days")
@@ -649,6 +653,7 @@ def build_plan(
                 filter_weight[f] += v.runtime_db if use_runtime else v.runs_db
     used: set[str] = set()
     tables: list[AggTable] = []
+    attributed: dict[tuple, list] = {}  # source -> [marginal runs, runtime, tables]
     covered_units: set = set()  # strict, counted (summary)
     optimistic_units: set = set()
     for prio, t in enumerate(chosen, start=1):
@@ -658,6 +663,7 @@ def build_plan(
         seen_s, seen_m, seen_x = set(), set(), set()
         examples = []
         marg_units: list = []
+        cov_units: list = []
         reasons: set[str] = set()
         sup_units = set()
         for s, vi, v in _units(shapes):
@@ -679,6 +685,7 @@ def build_plan(
                 continue
             _cov_add(cov, s, v, s.shape_id not in seen_s)
             seen_s.add(s.shape_id)
+            cov_units.append((s, v))
             if not excluded_strict and u not in covered_units:
                 _cov_add(marg, s, v, s.shape_id not in seen_m)
                 seen_m.add(s.shape_id)
@@ -742,6 +749,16 @@ def build_plan(
                 "firing datagroup."
             )
         tcost = _table_cost(t, est, mat, meta, cfg, warehouse, marg_units, costs, window_days)
+        total_attr = _attribute(cov_units, sources) if sources is not None else {}
+        marg_attr = _attribute(marg_units, sources) if sources is not None else {}
+        for k, (r, rt_, _) in marg_attr.items():
+            agg = attributed.setdefault(k, [0.0, 0.0, set()])
+            agg[0] += r
+            agg[1] += rt_
+        for k, (r, _, _) in total_attr.items():
+            if r > 0:
+                attributed.setdefault(k, [0.0, 0.0, set()])[2].add(t.name)
+        serves = _serves(total_attr, marg_attr, cfg.thresholds.max_serves, use_runtime)
         rf = round(base_rows / est, 1) if (base_rows and est) else None
         if rf is not None and t.kind == "scoped" and rf < cfg.thresholds.min_reduction_factor:
             notes.append(
@@ -767,6 +784,8 @@ def build_plan(
                 if marg.db_runs
                 else None,
                 low_usage=low,
+                serves=serves,
+                why=_why(serves, cov, tcost, window_days),
                 cost=tcost,
                 match_confidence="needs_dev_check" if reasons else "high",
                 confidence_reasons=sorted(reasons),
@@ -848,7 +867,138 @@ def build_plan(
         excluded=_excluded_groups(excluded),
         nearest_misses=_near_misses(near_misses or [], use_runtime),
         cost_summary=_cost_summary(tables, costs, cfg, window_days),
+        dashboards_affected=[
+            DashboardImpact(
+                id=k[1],
+                kind=k[0],
+                title=k[2],
+                tables=sorted(v[2], key=lambda n: [t.name for t in tables].index(n)),
+                covered_db_runs=round(v[0], 1),
+                covered_db_runtime_s=round(v[1], 1),
+            )
+            for k, v in sorted(attributed.items(), key=lambda kv: (-kv[1][1], -kv[1][0], kv[0]))
+            if k[0] in ("dashboard", "lookml_dashboard") and v[0] > 0
+        ],
+        attribution_note=_attribution_note(sources, window),
     )
+
+
+UNATTRIBUTED = ("other", "", "unattributed")
+
+
+def _attribution_note(sources, window: dict) -> str:
+    if sources is None:
+        return (
+            "No per-query source data (history came from a file without dashboard, look "
+            "or source columns), so `serves` is empty."
+        )
+    info = window.get("sources") or {}
+    if info.get("truncated"):
+        chunks = ", ".join(info.get("truncated_chunks") or []) or "the window"
+        return (
+            f"The sources query hit ingest.chunk_row_limit ({chunks}), so some queries have "
+            "no source data and count as `unattributed`; lower --chunk-days and re-ingest."
+        )
+    return ""
+
+
+def _attribute(units, sources: dict[str, list[tuple]] | None) -> dict[tuple, list]:
+    """Split each variant's DB runs/runtime over the sources of its query ids, in
+    proportion to their DB runs (runtime by DB runtime), so the parts add up to the
+    variant's coverage. Variants without source data go to `unattributed`."""
+    out: dict[tuple, list] = {}
+
+    def add(key, runs, rt, qid=None):
+        acc = out.setdefault(key, [0.0, 0.0, set()])
+        acc[0] += runs
+        acc[1] += rt
+        if qid:
+            acc[2].add(qid)
+
+    for _, v in units:
+        rows = [(q, r) for q in v.query_ids for r in (sources or {}).get(q, [])]
+        tot_r = sum(r[3] for _, r in rows)
+        tot_t = sum(r[4] for _, r in rows)
+        if not rows or (tot_r <= 0 and tot_t <= 0):
+            add(UNATTRIBUTED, v.runs_db, v.runtime_db)
+            continue
+        for q, (kind, sid, title, runs, rt) in rows:
+            sr = runs / tot_r if tot_r > 0 else 0.0
+            st = rt / tot_t if tot_t > 0 else sr
+            add((kind, sid, title), v.runs_db * sr, v.runtime_db * st, q)
+    return out
+
+
+def _serves(total: dict, marginal: dict, n: int, use_runtime: bool) -> list[Served]:
+    ranked = sorted(total.items(), key=lambda kv: (-(kv[1][1] if use_runtime else kv[1][0]), kv[0]))
+    out = []
+    # Sources whose runs were all cache hits get no DB runs: not worth listing.
+    ranked = [kv for kv in ranked if kv[1][0] > 0]
+    for (kind, sid, title), (runs, rt, qids) in ranked[: max(n, 0)]:
+        m = marginal.get((kind, sid, title), [0.0, 0.0, set()])
+        out.append(
+            Served(
+                kind=kind,
+                id=sid,
+                title=title,
+                queries=len(qids),
+                db_runs=round(runs, 1),
+                db_runtime_s=round(rt, 1),
+                marginal_db_runs=round(m[0], 1),
+                marginal_db_runtime_s=round(m[1], 1),
+            )
+        )
+    return out
+
+
+def _fmt_bytes(n: float) -> str:
+    for unit, div in (("TB", 1024**4), ("GB", 1024**3), ("MB", 1024**2), ("KB", 1024)):
+        if n >= div:
+            return f"{n / div:,.1f} {unit}"
+    return f"{n:,.0f} B"
+
+
+def _source_label(s: Served) -> str:
+    if s.kind in ("dashboard", "lookml_dashboard"):
+        return f"*{s.title or 'dashboard ' + s.id}*"
+    if s.kind == "look":
+        return f"Look *{s.title or s.id}*"
+    if s.kind == "explore":
+        return "ad-hoc Explore"
+    if s.kind == "api":
+        return f"API ({s.title or s.id})"
+    return s.title or "other sources"
+
+
+def _why(serves: list[Served], cov: Coverage, cost: TableCost | None, window_days) -> str:
+    parts = []
+    named = [s for s in serves if s.kind != "other" or s.title != "unattributed"][:2]
+    if named:
+        bits = []
+        for s in named:
+            rate = (
+                f"{s.db_runs / window_days:.2g} runs/day"
+                if window_days
+                else f"{s.db_runs:g} DB run{'' if s.db_runs == 1 else 's'}"
+            )
+            q = f"{s.queries} quer{'y' if s.queries == 1 else 'ies'} on " if s.queries else ""
+            bits.append(f"{q}{_source_label(s)} ({rate})")
+        more = len([s for s in serves if s not in named])
+        parts.append(
+            "Serves " + " and ".join(bits) + (f", plus {more} more source(s)" if more else "")
+        )
+    if cov.db_runs:
+        avg = cov.db_runtime_s / cov.db_runs
+        parts.append(f"avg {avg:,.0f} s per DB run" if avg >= 10 else f"avg {avg:.1f} s per DB run")
+    if cost and cost.bytes_per_run_before is not None and cost.bytes_per_run_after is not None:
+        parts.append(
+            f"replaces ~{_fmt_bytes(cost.bytes_per_run_before)}/run with "
+            f"~{_fmt_bytes(cost.bytes_per_run_after)}"
+        )
+    if not parts:
+        return ""
+    text = "; ".join(parts)
+    return text[0].upper() + text[1:] + "."
 
 
 BQ_MIN_BYTES = 10 * 1024**2  # BigQuery on-demand bills at least 10 MB per table read

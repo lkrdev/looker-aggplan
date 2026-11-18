@@ -501,6 +501,53 @@ def run(
 
 
 @app.command()
+def triage(
+    config: ConfigOpt = None,
+    model: ModelOpt = None,
+    profile: ProfileOpt = None,
+    port: PortOpt = None,
+    out_dir: OutOpt = None,
+    days: Annotated[int, typer.Option(help="History window in days")] = 30,
+    top: Annotated[int, typer.Option(help="Explores to list")] = 20,
+    include_system_activity: Annotated[
+        bool,
+        typer.Option(
+            "--include-system-activity",
+            help="Also rank the system__activity model (excluded by default)",
+        ),
+    ] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """Rank explores by DB runtime (System Activity only) to pick what to plan."""
+    cfg = load_config(config)
+    if profile:
+        cfg.looker.profile = profile
+    if port:
+        cfg.looker.port = port
+    if out_dir:
+        cfg.out_dir = out_dir
+    info = _guard(
+        as_json,
+        pipeline.triage,
+        cfg,
+        _client(cfg),
+        days,
+        top,
+        model,
+        _log,
+        include_system_activity,
+    )
+    lines = [
+        f"{e['rank']:>2}. {e['model']}/{e['explore']}: {e['db_runtime_s']:,.0f}s DB runtime, "
+        f"{e['db_runs']:,} DB runs, cache {e['cache_hit_pct']}%"
+        for e in info["explores"]
+    ]
+    if info["explores"]:
+        lines += ["", "Next:"] + [f"  {e['next_command']}" for e in info["explores"][:3]]
+    _emit(as_json, {"ok": True, **info}, "\n".join(lines) or "No queries in the window.")
+
+
+@app.command()
 def validate(
     config: ConfigOpt = None,
     model: ModelOpt = None,

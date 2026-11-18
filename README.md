@@ -58,6 +58,8 @@ flowchart LR
 - **enrich** fetches the explore's LookML metadata and can optionally probe field cardinality.
 - **analyze** groups queries into shapes and classifies measures.
 - **propose** picks the tables that cover the most DB work.
+- **triage** (optional, first) ranks explores by DB runtime when you don't know which
+  one to plan.
 - **estimate** measures real row counts and trims tables that are too big. On BigQuery
   it also prices query and build bytes with free dry runs (net bytes and payback per table).
 - **validate** generates SQL for each table's queries (no warehouse queries) and checks
@@ -86,7 +88,8 @@ tests and SQL Runner queries are excluded by default.
 
 | Command | System Activity queries | Warehouse queries |
 |---|---|---|
-| `ingest` | `ceil(days / chunk_days)` (default 13) | 0 |
+| `triage` | 3 | 0 |
+| `ingest` | `2 × ceil(days / chunk_days)`: history + sources chunks (default 26) | 0 |
 | `enrich --probe-cardinality` | 0 | candidate fields (+1 base count without BigQuery metadata) |
 | `estimate --yes` | 0 | ≤ `--max-queries` (default 60), plus free dry runs for the cost model |
 | `validate` | 0 | 0 (generates SQL only) |

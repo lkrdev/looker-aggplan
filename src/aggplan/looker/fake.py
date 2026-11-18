@@ -31,6 +31,8 @@ class FakeLookerCli:
     dev_ok: bool = True
     saved_sql: dict = field(default_factory=dict)
     sql_fn: object = None
+    # System Activity queries in JSON format (sources, triage): body -> list of rows.
+    sa_json_fn: object = None
     _last_body: dict = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -76,7 +78,7 @@ class FakeLookerCli:
             if fmt == "csv":
                 text = self.history_csv if first else self.history_csv.splitlines()[0] + "\n"
             else:
-                text = "[]"
+                text = json.dumps(self.sa_json_fn(body) if self.sa_json_fn else [])
         elif fmt == "sql" and self.sql_fn is not None:
             text = self.sql_fn(body, self.workspace)
         elif fmt == "sql":

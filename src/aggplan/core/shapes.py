@@ -81,7 +81,9 @@ class Shape:
                         "runs_total": v.runs_total,
                         "runs_db": v.runs_db,
                         "runtime_db": v.runtime_db,
-                        "query_ids": v.query_ids[:20],
+                        # Enough ids for per-dashboard attribution (shares are
+                        # scaled to the variant's totals, so a sample suffices).
+                        "query_ids": v.query_ids[:200],
                         "timezone": v.timezone,
                         "params": v.params,
                     }

@@ -72,6 +72,30 @@ class CostSummary(BaseModel):
     note: str = ""
 
 
+class Served(BaseModel):
+    """Where a table's covered queries come from (attributed by query id)."""
+
+    kind: Literal["dashboard", "lookml_dashboard", "look", "explore", "api", "other"]
+    id: str = ""
+    title: str = ""
+    queries: int = Field(default=0, description="Distinct query ids (≈ tiles) attributed.")
+    db_runs: float = Field(default=0.0, description="Strict covered DB runs attributed.")
+    db_runtime_s: float = 0.0
+    marginal_db_runs: float = 0.0
+    marginal_db_runtime_s: float = 0.0
+
+
+class DashboardImpact(BaseModel):
+    id: str
+    kind: Literal["dashboard", "lookml_dashboard"] = "dashboard"
+    title: str = ""
+    tables: list[str] = Field(default_factory=list)
+    covered_db_runs: float = Field(
+        default=0.0, description="Sum of the tables' marginal DB runs from this dashboard."
+    )
+    covered_db_runtime_s: float = 0.0
+
+
 class AggTable(BaseModel):
     name: str
     type: Literal["wide", "scoped"]
@@ -114,6 +138,11 @@ class AggTable(BaseModel):
     low_usage: bool = Field(
         default=False, description="Marginal runs/day below thresholds.min_runs_per_day."
     )
+    serves: list[Served] = Field(
+        default_factory=list,
+        description="Top dashboards / looks / sources of the covered queries (by DB runtime).",
+    )
+    why: str = Field(default="", description="One-sentence stakeholder summary.")
     cost: TableCost | None = Field(
         default=None, description="Bytes cost/benefit (after `aggplan estimate` on BigQuery)."
     )
@@ -230,6 +259,10 @@ class Plan(BaseModel):
     uncovered_top_shapes: list[UncoveredShape] = Field(default_factory=list)
     excluded: list[ExcludedGroup] = Field(default_factory=list)
     cost_summary: CostSummary | None = None
+    dashboards_affected: list[DashboardImpact] = Field(default_factory=list)
+    attribution_note: str = Field(
+        default="", description="Why `serves` is empty or partial (e.g. history from a file)."
+    )
     validation: dict | None = Field(
         default=None, description="Result of `aggplan validate` (also in validate.json)."
     )

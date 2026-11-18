@@ -44,6 +44,43 @@ def _conf(t) -> str:
     return "needs dev check (" + ", ".join(t.confidence_reasons) + ")"
 
 
+def render_triage(doc: dict) -> str:
+    out = ["# aggplan triage: explores by DB runtime\n"]
+    out.append(
+        f"Window {doc['window_days']} days ({doc['window_start']} → {doc['window_end']}, end "
+        f"exclusive)" + (f" · model `{doc['model']}`" if doc.get("model") else "") + " · "
+        f"{doc['sa_queries']} System Activity queries, no warehouse queries\n"
+    )
+    out.append(
+        "| # | Model | Explore | DB runtime | DB runs | Avg s / DB run | Total runs | Cache hit % "
+        "| Users | Dashboards | Looks | Top dashboards (DB runtime) |"
+    )
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    na = "—"
+    for e in doc["explores"]:
+        tops = "<br>".join(
+            f"{d['title'] or d['id']} ({_fmt_s(d['db_runtime_s'])})" for d in e["top_dashboards"]
+        )
+        out.append(
+            f"| {e['rank']} | `{e['model']}` | `{e['explore']}` | {_fmt_s(e['db_runtime_s'])} | "
+            f"{e['db_runs']:,} | {na if e['avg_db_runtime_s'] is None else e['avg_db_runtime_s']} "
+            f"| {e['total_runs']:,} | {na if e['cache_hit_pct'] is None else e['cache_hit_pct']} | "
+            f"{na if e['distinct_users'] is None else e['distinct_users']} | "
+            f"{na if e['dashboards'] is None else e['dashboards']} | "
+            f"{na if e['looks'] is None else e['looks']} | {tops or na} |"
+        )
+    if doc["explores"]:
+        out.append("\n## Suggested next commands\n")
+        out.append("```bash")
+        out.extend(e["next_command"] for e in doc["explores"][:3])
+        out.append("```")
+    if doc.get("truncated"):
+        out.append(
+            f"\n> Row limit reached for: {', '.join(doc['truncated'])}; narrow with -m or --days."
+        )
+    return "\n".join(out) + "\n"
+
+
 def _validation_md(v: dict) -> str:
     out = ["## Validation (generated SQL, no warehouse queries)\n"]
     out.append(
@@ -203,6 +240,8 @@ def render_markdown(plan: Plan) -> str:
             f"{_fmt_s(t.marginal_coverage.db_runtime_s)}; optimistic: "
             f"{t.superset_coverage.db_runs:,} runs, {_fmt_s(t.superset_coverage.db_runtime_s)})\n"
         )
+        if t.why:
+            out.append(f"**Why:** {t.why}\n")
         out.append(f"Match confidence: **{_conf(t)}**\n")
         if t.runs_per_day is not None or t.avg_db_runtime_s is not None:
             out.append(
@@ -295,6 +334,24 @@ def render_markdown(plan: Plan) -> str:
                 f"{' ⚠ low usage' if t.low_usage else ''} |"
             )
         out.append("")
+
+    if plan.dashboards_affected:
+        out.append("## Dashboards affected\n")
+        out.append(
+            "DB runs and runtime from each dashboard that the plan covers (strict, summed over "
+            "the tables' marginal coverage, so nothing is counted twice).\n"
+        )
+        out.append("| Dashboard | Tables | Covered DB runs | Covered DB runtime |")
+        out.append("|---|---|---|---|")
+        for d in plan.dashboards_affected:
+            out.append(
+                f"| {d.title or d.id}" + ("" if "::" in d.id else f" (id {d.id})") + " | "
+                f"{', '.join(f'`{n}`' for n in d.tables)} | "
+                f"{d.covered_db_runs:,.1f} | {_fmt_s(d.covered_db_runtime_s)} |"
+            )
+        out.append("")
+    elif plan.attribution_note:
+        out.append(f"> {plan.attribution_note}\n")
 
     if plan.validation:
         out.append(_validation_md(plan.validation))
