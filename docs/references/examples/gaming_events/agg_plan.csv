@@ -1,0 +1,55 @@
+priority,name,type,domain,time_grain,dimensions,measures,filters,covered_db_runs,covered_db_runtime_s,marginal_db_runs,marginal_db_runtime_s,est_rows,est_rows_source,notes
+1,events__date__wide,wide,events,date,"events.event_date
+events.game_name
+events.iap_purchase_tier
+events.install_group","events.number_of_iap_purchases
+events.return_on_ad_spend
+events.total_ad_revenue
+events.total_iap_revenue
+events.total_install_spend
+events.total_revenue
+events.total_revenue_after_UA
+events.total_revenue_from_paid_users",,108,15028.246,108,15028.246,5130,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC). | Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables. | Includes fields required by always_filter/conditionally_filter/access filters: events.event_date | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA"
+2,events__date__scoped_number_of_users,scoped,events,date,events.event_date,"events.number_of_new_users
+events.number_of_users","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",41,11956.653,41,11956.653,59,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC). | Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+3,events__date__scoped_average_ad_revenue_per_user,scoped,events,date,events.event_date,"events.average_ad_revenue_per_user
+events.average_iap_revenue_per_user
+events.number_of_users
+events.total_ad_revenue
+events.total_iap_revenue","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",66,12154.947,39,6689.27,59,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC). | Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+4,events__none__scoped_number_of_users,scoped,events,,"events.install_source
+events.retention_day","events.number_of_new_users
+events.number_of_users","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm
+events.retention_day: <=30",16,4239.835,16,4239.835,124,estimate,Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
+5,events__none__scoped_d14_retention_rate,scoped,events,,,"events.d14_eligible_users
+events.d14_retained_users
+events.d14_retention_rate","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",16,4077.366,16,4077.366,1,estimate,Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.d14_retention_rate
+6,events__none__scoped_average_ad_revenue_per_user,scoped,events,,events.retention_day,"events.average_ad_revenue_per_user
+events.average_iap_revenue_per_user
+events.number_of_users
+events.total_ad_revenue
+events.total_iap_revenue","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm
+events.retention_day: <=30",16,3950.384,16,3950.384,31,estimate,"Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+7,events__none__scoped_d1_retention_rate,scoped,events,,,"events.d1_eligible_users
+events.d1_retained_users
+events.d1_retention_rate","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",16,3865.952,16,3865.952,1,estimate,Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.d1_retention_rate
+8,events__date__scoped_d1_retention_rate,scoped,events,date,events.user_first_seen_date,"events.d1_eligible_users
+events.d1_retained_users
+events.d1_retention_rate
+events.d7_eligible_users
+events.d7_retained_users
+events.d7_retention_rate","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",16,3859.043,16,3859.043,271,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC). | Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.d1_retention_rate, events.d7_retention_rate"
+9,events__none__scoped_percent_spenders,scoped,events,,,"events.number_of_spenders
+events.number_of_users
+events.percent_spenders","events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",22,3844.706,22,3844.706,1,estimate,Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present. | Includes building-block measures for number measures: events.percent_spenders
+10,events__date__scoped_number_of_new_users,scoped,events,date,"events.event_date
+events.install_group",events.number_of_new_users,"events.event_date: 2023/01/01 to 2023/03/01
+events.game_name: Lookerwood Farm",13,3761.898,13,3761.898,118,estimate,"Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC). | Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables. | Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly. | Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."

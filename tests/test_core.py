@@ -139,3 +139,72 @@ def test_baked_filter_must_be_in_query():
     )
     s = _shape(m, ["orders.status"], ["orders.count"], {})
     assert not covers(t, s, s.variants[0], m)
+
+
+def test_inert_parameter_filter_is_ignored_but_used_one_excludes():
+    raw = synthetic_meta()
+    raw["fields"]["parameters"].append(
+        {"name": "orders.drill_by", "view": "orders", "type": "string", "parameter": True}
+    )
+    raw["fields"]["dimensions"].append(
+        {
+            "name": "orders.drill_field",
+            "view": "orders",
+            "type": "string",
+            "sql": "{% case drill_by._parameter_value %}{% when 'x' %}${status}{% endcase %}",
+        }
+    )
+    m = ExploreMeta(raw, [], Config().analyze.hll_dialects)
+    assert m.parameter_is_inert("orders.drill_by", {"orders.status", "orders.count"})
+    assert not m.parameter_is_inert("orders.drill_by", {"orders.drill_field"})
+    cfg = Config()
+    cfg.thresholds.min_runs_any = 1
+    q = _queries(
+        [
+            (["orders.status", "orders.count"], {"orders.drill_by": "country"}, 5),
+            (["orders.drill_field", "orders.count"], {"orders.drill_by": "country"}, 5),
+        ]
+    )
+    shapes, excl, _ = build_shapes(q, m, cfg.analyze, cfg.thresholds)
+    assert len(shapes) == 1 and shapes[0].filter_fields == frozenset()
+    assert any(r.startswith("ignored_parameter:") for r in shapes[0].reasons)
+    assert [e.reason for e in excl] == ["liquid"]  # drill_field reads the parameter
+
+    cfg.analyze.ignore_unused_parameters = False
+    shapes, excl, _ = build_shapes(q, m, cfg.analyze, cfg.thresholds)
+    assert not shapes
+
+
+def test_always_filter_api_shape_and_sizing_filters():
+    from aggplan.core.estimate import sizing_filters
+
+    raw = synthetic_meta(
+        always_filter=[{"name": "orders.created_date", "value": "7 days"}],
+        access_filters=[{"field": "customers.region", "user_attribute": "r"}],
+    )
+    m = ExploreMeta(raw, [], Config().analyze.hll_dialects)
+    assert "orders.created_date" in m.required_fields
+    assert "customers.region" in m.required_fields
+    # Sizing neutralizes the always_filter default, but never touches access filters.
+    assert sizing_filters(m) == {"orders.created_date": "NOT NULL"}
+
+
+def test_exact_scoped_table_has_no_extra_required_dims(tmp_path):
+    import pandas as pd  # noqa: F401
+
+    from aggplan.core.propose import build_plan
+
+    raw = synthetic_meta(always_filter=[{"name": "orders.created_date", "value": "7 days"}])
+    m = ExploreMeta(raw, [], Config().analyze.hll_dialects)
+    cfg = Config(model="m", explore="orders")
+    cfg.thresholds.min_runs_any = 1
+    cfg.thresholds.min_runs_scoped = 1
+    q = _queries([(["orders.status", "orders.customers"], {"orders.created_date": "7 days"}, 9)])
+    shapes, excl, use_rt = build_shapes(q, m, cfg.analyze, cfg.thresholds)
+    plan = build_plan(
+        shapes, excl, m, cfg, use_rt, 1, {"runs_total": 9, "db_runs": 9, "db_runtime_s": 9.0}, []
+    )
+    t = plan.aggregate_tables[0]
+    assert t.type == "scoped" and t.dimensions == ["orders.status"]
+    assert t.filters == {"orders.created_date": "7 days"}
+    assert plan.summary.covered_db_runs == 9

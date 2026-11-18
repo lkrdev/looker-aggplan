@@ -1,0 +1,864 @@
+{
+  "schema_version": 1,
+  "model": "gaming",
+  "explore": "events",
+  "generated_at": "2026-11-18T16:51:52+00:00",
+  "window_days": 90,
+  "dialect": "bigquery_standard_sql",
+  "query_timezones": [
+    "America/Los_Angeles",
+    "UTC"
+  ],
+  "required_fields": [
+    "events.event_date"
+  ],
+  "base_rows": 3654795534,
+  "row_cap_wide": 5000000,
+  "wide_exclusions": {},
+  "pending_size_checks": [],
+  "thresholds": {
+    "min_runs_any": 5,
+    "min_runs_scoped": 50,
+    "min_scoped_pct": 1.0,
+    "min_scoped_runtime_pct": 1.0,
+    "max_dims_wide": 15,
+    "max_rows_wide": 5000000,
+    "min_reduction_factor": 10.0,
+    "max_time_grain": "date",
+    "max_tables": 10,
+    "target_coverage": 80.0,
+    "max_filter_dim_cardinality": 1000,
+    "top_shapes": 5000,
+    "effective_min_runs_scoped": 50,
+    "effective_min_runtime_scoped_s": 1060.8
+  },
+  "summary": {
+    "queries": 152,
+    "shapes": 34,
+    "total_runs": 2557,
+    "db_runs": 572,
+    "db_runtime_s": 106083.945,
+    "eligible_db_runs": 493,
+    "eligible_db_runtime_s": 97943.01,
+    "covered_db_runs": 303,
+    "covered_db_runtime_s": 61273.352,
+    "covered_db_runs_pct": 53.0,
+    "covered_db_runtime_pct": 57.8
+  },
+  "aggregate_tables": [
+    {
+      "name": "events__date__wide",
+      "type": "wide",
+      "domain": "events",
+      "priority": 1,
+      "dimensions": [
+        "events.event_date",
+        "events.game_name",
+        "events.iap_purchase_tier",
+        "events.install_group"
+      ],
+      "measures": [
+        "events.number_of_iap_purchases",
+        "events.return_on_ad_spend",
+        "events.total_ad_revenue",
+        "events.total_iap_revenue",
+        "events.total_install_spend",
+        "events.total_revenue",
+        "events.total_revenue_after_UA",
+        "events.total_revenue_from_paid_users"
+      ],
+      "filters": {},
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 8,
+        "variants": 16,
+        "runs_total": 631,
+        "db_runs": 108,
+        "db_runtime_s": 15028.246
+      },
+      "marginal_coverage": {
+        "shapes": 8,
+        "variants": 16,
+        "runs_total": 631,
+        "db_runs": 108,
+        "db_runtime_s": 15028.246
+      },
+      "est_rows": 5130,
+      "est_rows_source": "estimate",
+      "reduction_factor": 712435.8,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
+        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Includes fields required by always_filter/conditionally_filter/access filters: events.event_date",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA"
+      ],
+      "example_query_ids": [
+        "1242",
+        "43",
+        "1254",
+        "18672",
+        "4714"
+      ]
+    },
+    {
+      "name": "events__date__scoped_number_of_users",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 2,
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.number_of_users"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 3,
+        "variants": 3,
+        "runs_total": 259,
+        "db_runs": 41,
+        "db_runtime_s": 11956.653199999999
+      },
+      "marginal_coverage": {
+        "shapes": 3,
+        "variants": 3,
+        "runs_total": 259,
+        "db_runs": 41,
+        "db_runtime_s": 11956.653199999999
+      },
+      "est_rows": 59,
+      "est_rows_source": "estimate",
+      "reduction_factor": 61945687.0,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
+        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+      ],
+      "example_query_ids": [
+        "1255",
+        "1235",
+        "1236"
+      ]
+    },
+    {
+      "name": "events__date__scoped_average_ad_revenue_per_user",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 3,
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_ad_revenue_per_user",
+        "events.average_iap_revenue_per_user",
+        "events.number_of_users",
+        "events.total_ad_revenue",
+        "events.total_iap_revenue"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 5,
+        "variants": 5,
+        "runs_total": 309,
+        "db_runs": 66,
+        "db_runtime_s": 12154.947199999999
+      },
+      "marginal_coverage": {
+        "shapes": 3,
+        "variants": 3,
+        "runs_total": 99,
+        "db_runs": 39,
+        "db_runtime_s": 6689.2696
+      },
+      "est_rows": 59,
+      "est_rows_source": "estimate",
+      "reduction_factor": 61945687.0,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
+        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+      ],
+      "example_query_ids": [
+        "1236",
+        "4723",
+        "4721",
+        "4713",
+        "1254"
+      ]
+    },
+    {
+      "name": "events__none__scoped_number_of_users",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 4,
+      "dimensions": [
+        "events.install_source",
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.number_of_users"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm",
+        "events.retention_day": "<=30"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 4239.8351
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 4239.8351
+      },
+      "est_rows": 124,
+      "est_rows_source": "estimate",
+      "reduction_factor": 29474157.5,
+      "notes": [
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+      ],
+      "example_query_ids": [
+        "1246"
+      ]
+    },
+    {
+      "name": "events__none__scoped_d14_retention_rate",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 5,
+      "dimensions": [],
+      "measures": [
+        "events.d14_eligible_users",
+        "events.d14_retained_users",
+        "events.d14_retention_rate"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 4077.3662999999997
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 4077.3662999999997
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 3654795534.0,
+      "notes": [
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.d14_retention_rate"
+      ],
+      "example_query_ids": [
+        "1385"
+      ]
+    },
+    {
+      "name": "events__none__scoped_average_ad_revenue_per_user",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 6,
+      "dimensions": [
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.average_ad_revenue_per_user",
+        "events.average_iap_revenue_per_user",
+        "events.number_of_users",
+        "events.total_ad_revenue",
+        "events.total_iap_revenue"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm",
+        "events.retention_day": "<=30"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3950.3836
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3950.3836
+      },
+      "est_rows": 31,
+      "est_rows_source": "estimate",
+      "reduction_factor": 117896630.1,
+      "notes": [
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+      ],
+      "example_query_ids": [
+        "1252"
+      ]
+    },
+    {
+      "name": "events__none__scoped_d1_retention_rate",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 7,
+      "dimensions": [],
+      "measures": [
+        "events.d1_eligible_users",
+        "events.d1_retained_users",
+        "events.d1_retention_rate"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 3865.9521
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 3865.9521
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 3654795534.0,
+      "notes": [
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.d1_retention_rate"
+      ],
+      "example_query_ids": [
+        "1384"
+      ]
+    },
+    {
+      "name": "events__date__scoped_d1_retention_rate",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 8,
+      "dimensions": [
+        "events.user_first_seen_date"
+      ],
+      "measures": [
+        "events.d1_eligible_users",
+        "events.d1_retained_users",
+        "events.d1_retention_rate",
+        "events.d7_eligible_users",
+        "events.d7_retained_users",
+        "events.d7_retention_rate"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3859.0434
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3859.0434
+      },
+      "est_rows": 271,
+      "est_rows_source": "estimate",
+      "reduction_factor": 13486330.4,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
+        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.d1_retention_rate, events.d7_retention_rate"
+      ],
+      "example_query_ids": [
+        "1386"
+      ]
+    },
+    {
+      "name": "events__none__scoped_percent_spenders",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 9,
+      "dimensions": [],
+      "measures": [
+        "events.number_of_spenders",
+        "events.number_of_users",
+        "events.percent_spenders"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 120,
+        "db_runs": 22,
+        "db_runtime_s": 3844.7055
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 120,
+        "db_runs": 22,
+        "db_runtime_s": 3844.7055
+      },
+      "est_rows": 1,
+      "est_rows_source": "estimate",
+      "reduction_factor": 3654795534.0,
+      "notes": [
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures for number measures: events.percent_spenders"
+      ],
+      "example_query_ids": [
+        "1253"
+      ]
+    },
+    {
+      "name": "events__date__scoped_number_of_new_users",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 10,
+      "dimensions": [
+        "events.event_date",
+        "events.install_group"
+      ],
+      "measures": [
+        "events.number_of_new_users"
+      ],
+      "filters": {
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": "date",
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 3761.8975
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 3761.8975
+      },
+      "est_rows": 118,
+      "est_rows_source": "estimate",
+      "reduction_factor": 30972843.5,
+      "notes": [
+        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
+        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+      ],
+      "example_query_ids": [
+        "1245"
+      ]
+    }
+  ],
+  "approx_opportunities": [
+    {
+      "measure": "events.number_of_new_users",
+      "measure_type": "count_distinct",
+      "db_runs": 59,
+      "db_runtime_s": 12948.856,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_new_users would let wide tables roll it up (~2% error), covering up to 59 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.number_of_spenders",
+      "measure_type": "count_distinct",
+      "db_runs": 63,
+      "db_runtime_s": 11307.7,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_spenders would let wide tables roll it up (~2% error), covering up to 63 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.number_of_users",
+      "measure_type": "count_distinct",
+      "db_runs": 36,
+      "db_runtime_s": 6564.537,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_users would let wide tables roll it up (~2% error), covering up to 36 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.d7_eligible_users",
+      "measure_type": "count_distinct",
+      "db_runs": 16,
+      "db_runtime_s": 3739.997,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_eligible_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.d7_retained_users",
+      "measure_type": "count_distinct",
+      "db_runs": 16,
+      "db_runtime_s": 3739.997,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_retained_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.number_of_sesssions",
+      "measure_type": "count_distinct",
+      "db_runs": 14,
+      "db_runtime_s": 2450.997,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_sesssions would let wide tables roll it up (~2% error), covering up to 14 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    }
+  ],
+  "uncovered_top_shapes": [
+    {
+      "shape_id": "s10ba175ad2",
+      "dimensions": [],
+      "measures": [
+        "events.d7_retention_rate"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 16,
+      "db_runtime_s": 3739.997,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s1e44f98a0d",
+      "dimensions": [
+        "events.device_platform",
+        "events.install_source"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.return_on_ad_spend",
+        "events.total_install_spend",
+        "events.total_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name",
+        "events.install_group"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 3465.963,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sf9d2b7f611",
+      "dimensions": [
+        "events.install_group"
+      ],
+      "measures": [
+        "events.number_of_new_users"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 3396.672,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s6b6f6ee421",
+      "dimensions": [],
+      "measures": [
+        "events.average_revenue_per_spender"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 17,
+      "db_runtime_s": 3291.996,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "saa112ca7b1",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_revenue_per_spender",
+        "events.total_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 16,
+      "db_runtime_s": 3188.402,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s0ca3e51900",
+      "dimensions": [],
+      "measures": [
+        "events.cost_per_install"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name",
+        "events.install_group"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2954.966,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "seb1a432616",
+      "dimensions": [],
+      "measures": [
+        "events.number_of_ads_shown",
+        "events.number_of_sesssions"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2450.997,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sde06298f78",
+      "dimensions": [
+        "events.country",
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.average_revenue_per_user",
+        "events.cost_per_install"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name",
+        "events.retention_day",
+        "top_countries.is_top_10_country"
+      ],
+      "measure_class": "exact",
+      "db_runs": 13,
+      "db_runtime_s": 2438.814,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s7508bd8bc2",
+      "dimensions": [
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.percent_spenders",
+        "events.total_iap_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name",
+        "events.retention_day"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2296.814,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s72cf64b467",
+      "dimensions": [],
+      "measures": [
+        "events.transactions_per_spender"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2121.888,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sb56deadacf",
+      "dimensions": [
+        "events.ad_network"
+      ],
+      "measures": [
+        "events.number_of_ads_shown",
+        "events.total_ad_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 11,
+      "db_runtime_s": 1905.671,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s9553738764",
+      "dimensions": [],
+      "measures": [
+        "events.number_of_ads_shown",
+        "events.total_ad_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 11,
+      "db_runtime_s": 1695.993,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s3bfcd35b49",
+      "dimensions": [
+        "events.country"
+      ],
+      "measures": [
+        "events.number_of_ads_shown",
+        "events.total_ad_revenue"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 11,
+      "db_runtime_s": 1544.343,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s7da8b79bf9",
+      "dimensions": [],
+      "measures": [
+        "events.percent_spenders"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 408.599,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime)"
+    },
+    {
+      "shape_id": "s0c674f9899",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_iap_revenue_per_user"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 1,
+      "db_runtime_s": 332.525,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime)"
+    }
+  ],
+  "excluded": [
+    {
+      "reason": "below_threshold",
+      "queries": 40,
+      "db_runs": 60,
+      "db_runtime_s": 7764.774,
+      "examples": [
+        "141886",
+        "141884",
+        "141895",
+        "141897",
+        "141899"
+      ]
+    },
+    {
+      "reason": "liquid",
+      "queries": 16,
+      "db_runs": 17,
+      "db_runtime_s": 221.629,
+      "examples": [
+        "143744 (events.drill_field)",
+        "143750 (events.drill_field)",
+        "143752 (events.drill_field)",
+        "143984 (events.drill_field)",
+        "143985 (events.drill_field)"
+      ]
+    },
+    {
+      "reason": "custom_field_or_unknown",
+      "queries": 2,
+      "db_runs": 2,
+      "db_runtime_s": 154.53,
+      "examples": [
+        "143988 (ltv_ads)",
+        "18671 (events.is_top_10_country)"
+      ]
+    },
+    {
+      "reason": "dimension_only",
+      "queries": 1,
+      "db_runs": 0,
+      "db_runtime_s": 0.0,
+      "examples": [
+        "143717"
+      ]
+    }
+  ]
+}

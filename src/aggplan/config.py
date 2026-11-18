@@ -38,6 +38,8 @@ class Thresholds(BaseModel):
     min_runs_any: int = 5
     min_runs_scoped: int = 50
     min_scoped_pct: float = 1.0  # % of total DB runs
+    # ...or a variant qualifies by DB runtime: at least this % of total DB runtime.
+    min_scoped_runtime_pct: float = 1.0
     max_dims_wide: int = 15
     max_rows_wide: int = 5_000_000
     # An aggregate table must be at least this many times smaller than the explore's
@@ -52,6 +54,9 @@ class Thresholds(BaseModel):
 
 class AnalyzeConfig(BaseModel):
     include_dimension_only: bool = False
+    # Drop parameter / templated-filter values that no field in the query reads
+    # (e.g. a dashboard-wide parameter); otherwise such queries are excluded.
+    ignore_unused_parameters: bool = True
     exclude_fields_regex: list[str] = Field(default_factory=list)
     domain_overrides: dict[str, str] = Field(default_factory=dict)  # view -> domain label
     louvain_seed: int = 42

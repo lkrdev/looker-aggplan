@@ -13,7 +13,13 @@ import pandas as pd
 from aggplan.config import Config
 from aggplan.core.classify import ExploreMeta
 from aggplan.core.domains import assign_domains
-from aggplan.core.estimate import count_rows, estimate_tables, probe_cardinality, spec_key
+from aggplan.core.estimate import (
+    count_rows,
+    estimate_tables,
+    probe_cardinality,
+    sizing_filters,
+    spec_key,
+)
 from aggplan.core.normalize import merge_normalized, normalize_parallel, read_table
 from aggplan.core.propose import build_plan
 from aggplan.core.shapes import Excluded, Shape, build_shapes
@@ -350,7 +356,7 @@ def _base_rows(client: LookerClient, meta: ExploreMeta, cfg: Config) -> int | No
     pks = [f.name for f in meta.fields.values() if f.view == meta.base_view and f.primary_key]
     if not pks:
         return None
-    return count_rows(client, cfg.model, cfg.explore, [pks[0]], {})
+    return count_rows(client, cfg.model, cfg.explore, [pks[0]], {}, sizing_filters(meta))
 
 
 # ---- estimate -----------------------------------------------------------------------
@@ -398,7 +404,9 @@ def estimate(
         items = items[: max(budget["left"], 0)]
         if not items:
             return
-        got, errs = estimate_tables(client, cfg.model, cfg.explore, items, log)
+        got, errs = estimate_tables(
+            client, cfg.model, cfg.explore, items, log, sizing_filters(meta)
+        )
         # Zero-dimension tables are 1 row by definition; no query is run for them.
         budget["left"] -= sum(1 for it in items if it["dimensions"])
         rows.update(got)

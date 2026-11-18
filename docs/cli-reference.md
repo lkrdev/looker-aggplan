@@ -90,10 +90,17 @@ Calls fall into three groups:
 | `estimate --yes` | 3 × warehouse queries | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known |
 | `analyze`, `propose`, `report`, `schema` | 0 | 0 | 0 |
 
-**Worked example** (the bundled [`thelook` / `order_items` run](references/examples/thelook_order_items/README.md),
-90 days, 7-day chunks): `ingest` = 13 System Activity queries. The probe measured 29
-fields + 1 base row count = 30 warehouse queries (91 API calls). `estimate` used 36 of
-its 60-query budget (108 API calls).
+**Worked example** (the bundled [`gaming` / `events` run](references/examples/gaming_events/README.md),
+90 days, 7-day chunks): `ingest` = 13 System Activity queries. The probe measured 11
+fields + 1 base row count = 12 warehouse queries (37 API calls). `estimate` used 13
+warehouse queries (39 API calls).
+
+**Sizing and `always_filter`:** every sizing query (probe, base row count and
+`estimate`) replaces the explore's `always_filter` / `conditionally_filter` defaults
+(for example "last 7 days") with match-all filters: `NOT NULL` for date, time and number
+fields, `Yes,No` for yesno fields, and `-NULL` otherwise. That way the counts cover all
+the data an aggregate table would hold. A table's own filters still apply on top.
+Access filters are left alone (Looker enforces them per user).
 
 ### The workload being analyzed
 
@@ -205,7 +212,8 @@ distinct dimensions and filter fields used by eligible shapes, plus each used
 dimension group at `max_time_grain` (time fields are counted once per
 group:timeframe). The `+1` is the base view's row count via its primary key, which is
 skipped if the base view has no primary key. Probe failures are recorded and don't
-stop the run.
+stop the run. Sizing queries neutralize `always_filter` defaults (see
+[Sizing and `always_filter`](#what-talks-to-looker)).
 
 **Writes:** `explore_meta.json`; with probe, `cardinality.json`. **Reads (probe):**
 `queries.parquet`.
@@ -230,7 +238,10 @@ filter-value **variants**. It classifies each shape's measures as `rollup`, `exa
 or `ineligible` (see the
 [matching rules](../src/aggplan/skills/looker-aggregate-awareness/references/aggregate-awareness-rules.md)),
 excludes ineligible queries with a reason, and clusters shapes into domains.
-Weighting uses DB runtime when history has runtime, otherwise DB runs.
+Weighting uses DB runtime when history has runtime, otherwise DB runs. Parameters and
+templated filters that no field in a query reads (for example a dashboard-wide
+`drill_by` parameter) are dropped rather than excluding the query
+(`analyze.ignore_unused_parameters`).
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
@@ -265,9 +276,20 @@ exact-match measures and high-traffic patterns). It then greedily selects tables
 marginal covered weight until `max_tables` or `target_coverage` is reached. Writes
 `agg_plan.json`, `agg_plan.md` and `agg_plan.csv`.
 
+- **Scoped qualification:** a filter variant qualifies when its DB runs are at least
+  `max(min_runs_scoped, ceil(db_runs × min_scoped_pct / 100))`, **or** its DB runtime
+  is at least `min_scoped_runtime_pct` % of total DB runtime. The runtime rule lets rare
+  but slow queries (for example count-distinct KPI tiles) qualify.
+- **Required fields** (`always_filter`, `conditionally_filter`, access filters) are added
+  as dimensions in wide tables. In exact-match scoped tables they are baked in as filters.
+- **Naming:** wide tables are named `{explore}__{domain}__{grain}__wide`. Scoped tables
+  are named after their main measure: `{explore}__{domain}__{grain}__scoped_{measure}`.
+  `{domain}` is omitted when it equals the explore, `{grain}` is `none` without a time
+  dimension, and names longer than 64 characters are truncated with a short hash.
+
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--min-runs-scoped` | int | `50` | Minimum DB runs for a scoped table. The effective minimum is `max(min_runs_scoped, ceil(db_runs × min_scoped_pct / 100))`. |
+| `--min-runs-scoped` | int | `50` | Minimum DB runs for a scoped table (see scoped qualification above). |
 | `--max-tables` | int | `10` | Maximum tables in the plan. |
 | `--max-dims-wide` | int | `15` | Maximum dimensions in a wide table. |
 | `--max-rows-wide` | int | `5000000` | Absolute row cap for a wide table. It is tightened to `base_rows / min_reduction_factor` when base rows are known. |
@@ -302,7 +324,9 @@ works in rounds (at most 12):
    (`pending_size_checks`).
 
 It stops when nothing changes or the budget is spent, then counts any uncounted
-tables in the final plan.
+tables in the final plan. Every count neutralizes the explore's `always_filter` /
+`conditionally_filter` defaults and keeps each table's own filters (see
+[Sizing and `always_filter`](#what-talks-to-looker)).
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
@@ -464,6 +488,7 @@ Performance notes:
 | `thresholds.min_runs_any` | `5` | analyze | Minimum DB runs for a shape to be eligible. |
 | `thresholds.min_runs_scoped` | `50` | propose | Minimum DB runs for a scoped table. |
 | `thresholds.min_scoped_pct` | `1.0` | propose | Scoped tables also need this % of total DB runs (the larger minimum wins). |
+| `thresholds.min_scoped_runtime_pct` | `1.0` | propose | Alternative qualifier: a filter variant also qualifies for a scoped table if its DB runtime is at least this % of total DB runtime. This applies only when history has runtime; `0` disables it. |
 | `thresholds.max_dims_wide` | `15` | analyze, propose | Maximum dimensions in a wide table. |
 | `thresholds.max_rows_wide` | `5000000` | propose, estimate | Absolute wide-table row cap. |
 | `thresholds.min_reduction_factor` | `10.0` | propose, estimate | A table must be at least this many times smaller than the base table. This caps wide tables at `base_rows / factor` and flags scoped tables below it. Needs base rows from the probe or `estimate`. |
@@ -478,6 +503,7 @@ Performance notes:
 | Key | Default | Meaning |
 |---|---|---|
 | `analyze.include_dimension_only` | `false` | Include queries with no measures. |
+| `analyze.ignore_unused_parameters` | `true` | Drop parameter and templated-filter values that no field in the query reads (for example a dashboard-wide parameter). When `false`, such queries are excluded instead. |
 | `analyze.exclude_fields_regex` | `[]` | Regexes. Queries that select or filter on a matching field are excluded (`excluded_by_regex`). |
 | `analyze.domain_overrides` | `{}` | `view: domain label` overrides for domain naming. |
 | `analyze.louvain_seed` | `42` | Seed for domain clustering (keeps output deterministic). |

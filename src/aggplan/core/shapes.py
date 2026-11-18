@@ -134,6 +134,21 @@ def build_shapes(
         def _excl(reason: str, detail: str = "", qid=qid, runs_db=runs_db, rt=rt) -> None:
             excluded.append(Excluded(qid, reason, runs_db, rt, detail))
 
+        # Parameters/templated filters passed by a dashboard but read by no field in
+        # this query don't change its SQL; drop them instead of excluding the query.
+        ignored_params: list[str] = []
+        if analyze.ignore_unused_parameters:
+            used = set(fields) | {
+                k
+                for k in filters
+                if (meta.get(k) and meta.get(k).kind not in ("parameter", "filter"))
+            }
+            for k in list(filters):
+                f = meta.get(k)
+                if f and f.kind in ("parameter", "filter") and meta.parameter_is_inert(k, used):
+                    ignored_params.append(k)
+                    filters.pop(k)
+
         bad = None
         for name in list(fields) + list(filters):
             r = meta.field_ineligible_reason(name)
@@ -170,6 +185,8 @@ def build_shapes(
         if measure_filters:
             classes.append(rules.CLASS_EXACT)
             reasons.append("measure_filter")
+        if ignored_params:
+            reasons.append("ignored_parameter:" + ",".join(sorted(ignored_params)))
         cls = rules.strictest(classes)
         if cls == rules.CLASS_INELIGIBLE:
             _excl(next((r for r in reasons if r), "ineligible_measure"))

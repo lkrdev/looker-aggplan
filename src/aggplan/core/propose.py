@@ -205,25 +205,34 @@ def build_wide(
     return out
 
 
+def _scoped_ok(v, scoped_min: int, rt_min: float | None) -> bool:
+    """A filter variant earns a scoped table by run count OR by DB runtime share
+    (a few very slow tiles can matter more than many fast ones)."""
+    return v.runs_db >= scoped_min or (rt_min is not None and v.runtime_db >= rt_min)
+
+
 def build_scoped(
-    shapes, meta, cfg: Config, required, scoped_min: int, wide, cards
+    shapes, meta, cfg: Config, required, scoped_min: int, wide, cards, rt_min=None
 ) -> list[TableSpec]:
     out: list[TableSpec] = []
     req_dims = set(required)
     for s in shapes:
-        good = [v for v in s.variants if v.runs_db >= scoped_min]
+        good = [v for v in s.variants if _scoped_ok(v, scoped_min, rt_min)]
         if not good:
             continue
         if s.measure_class == rules.CLASS_EXACT:
+            # Exact-match tables must mirror the query: no extra dimensions. Required
+            # (always_filter) fields are already in the query's filters, so they are
+            # baked in as filters rather than added as dimensions.
             for v in good:
                 out.append(
                     TableSpec(
                         "scoped",
                         s.domain,
-                        set(s.dims) | req_dims,
+                        set(s.dims),
                         set(s.measures),
                         dict(v.filters),
-                        req_dims,
+                        set(),
                         [s.shape_id],
                     )
                 )
@@ -269,12 +278,18 @@ def _grain_label(t: TableSpec, meta: ExploreMeta) -> str:
     return finest
 
 
-def _name(t: TableSpec, explore: str, meta: ExploreMeta, used: set[str]) -> str:
+def _name(t: TableSpec, explore: str, meta: ExploreMeta, used: set[str], shapes_by_id=None) -> str:
     grain = _grain_label(t, meta)
     if t.kind == "wide":
         parts = [explore, t.domain, grain, "wide"]
     else:
-        if t.filters:
+        # Name scoped tables after what they answer (their main measure); filter
+        # values are often shared dashboard defaults and make poor names.
+        src = [shapes_by_id[i] for i in t.source_shapes if shapes_by_id and i in shapes_by_id]
+        queried = sorted({m for s in src for m in s.queried_measures}, key=lambda m: (len(m), m))
+        if queried:
+            fslug = slug(queried[0].split(".")[-1], 28)
+        elif t.filters:
             fparts = [f"{k.split('.')[-1]}_{v}" for k, v in sorted(t.filters.items())]
             fslug = slug("_".join(fparts), 28)
         else:
@@ -373,6 +388,21 @@ def _notes(t: TableSpec, shapes_by_id, meta: ExploreMeta, timezones, cards) -> l
         notes.append(
             "Join fan-out: some measures use symmetric aggregates; they are kept exact-match."
         )
+    ignored = sorted(
+        {
+            p
+            for s in src
+            for r in s.reasons
+            if r.startswith("ignored_parameter:")
+            for p in r.split(":", 1)[1].split(",")
+        }
+    )
+    if ignored:
+        notes.append(
+            "Queries also pass parameter(s) " + ", ".join(ignored) + " that none of their "
+            "fields read; confirm on a dev branch that Looker still picks this table "
+            "(SQL tab comment) when they are present."
+        )
     derived = sorted(
         {m for s in src for m in s.queried_measures if meta.get(m) and meta.get(m).type == "number"}
     )
@@ -412,7 +442,12 @@ def build_plan(
     wide = build_wide(
         shapes, meta, cfg, cards, required, cap, wide_exclusions, est_rows, pending, use_runtime
     )
-    scoped = build_scoped(shapes, meta, cfg, required, scoped_min, wide, cards)
+    rt_min = (
+        totals["db_runtime_s"] * cfg.thresholds.min_scoped_runtime_pct / 100.0
+        if use_runtime and cfg.thresholds.min_scoped_runtime_pct > 0
+        else None
+    )
+    scoped = build_scoped(shapes, meta, cfg, required, scoped_min, wide, cards, rt_min)
     chosen, unit_cov = select_tables(wide + scoped, shapes, meta, cfg, use_runtime, total_weight)
 
     shapes_by_id = {s.shape_id: s for s in shapes}
@@ -420,7 +455,7 @@ def build_plan(
     tables: list[AggTable] = []
     covered_units: set = set()
     for prio, t in enumerate(chosen, start=1):
-        t.name = _name(t, meta.name or cfg.explore or "explore", meta, used)
+        t.name = _name(t, meta.name or cfg.explore or "explore", meta, used, shapes_by_id)
         cov, marg = Coverage(), Coverage()
         seen_s, seen_m = set(), set()
         examples = []
@@ -529,11 +564,15 @@ def build_plan(
         pending_size_checks=[
             dims for _, dims in sorted(pending.values(), key=lambda wd: (-wd[0], wd[1]))
         ],
-        thresholds={**cfg.thresholds.model_dump(), "effective_min_runs_scoped": scoped_min},
+        thresholds={
+            **cfg.thresholds.model_dump(),
+            "effective_min_runs_scoped": scoped_min,
+            "effective_min_runtime_scoped_s": round(rt_min, 1) if rt_min is not None else None,
+        },
         summary=summary,
         aggregate_tables=tables,
         approx_opportunities=_approx(shapes, covered_units, meta, use_runtime),
-        uncovered_top_shapes=_uncovered(shapes, covered_units, scoped_min, use_runtime),
+        uncovered_top_shapes=_uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min),
         excluded=_excluded_groups(excluded),
     )
 
@@ -572,7 +611,7 @@ def _approx(shapes, covered_units, meta: ExploreMeta, use_runtime) -> list[Appro
     return out
 
 
-def _uncovered(shapes, covered_units, scoped_min, use_runtime, limit=15):
+def _uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min=None, limit=15):
     out = []
     for s in shapes:
         unc = [v for vi, v in enumerate(s.variants) if (s.shape_id, vi) not in covered_units]
@@ -580,9 +619,13 @@ def _uncovered(shapes, covered_units, scoped_min, use_runtime, limit=15):
             continue
         runs = sum(v.runs_db for v in unc)
         rt = sum(v.runtime_db for v in unc)
-        if s.measure_class == rules.CLASS_EXACT and all(v.runs_db < scoped_min for v in unc):
+        if s.measure_class == rules.CLASS_EXACT and not any(
+            _scoped_ok(v, scoped_min, rt_min) for v in unc
+        ):
+            rt_txt = f" / {rt_min:,.0f}s DB runtime" if rt_min is not None else ""
             reason = (
-                f"exact-match measures; each filter variant below scoped threshold ({scoped_min})"
+                "exact-match measures; each filter variant below scoped threshold "
+                f"({scoped_min} DB runs{rt_txt})"
             )
         elif s.finer_than_cap:
             reason = "needs a time grain finer than max_time_grain"

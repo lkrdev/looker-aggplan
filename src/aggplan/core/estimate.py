@@ -20,16 +20,35 @@ def _parse_count(text: str) -> int:
     raise ValueError(f"unexpected SQL Runner result: {text[:200]}")
 
 
+def sizing_filters(meta: ExploreMeta) -> dict[str, str]:
+    """Neutralize always_filter / conditionally_filter defaults (e.g. "last 7 days")
+    so sizing counts cover all the data a wide table would hold. Access filters are
+    enforced by Looker per user and are left alone."""
+    out = {}
+    for name in getattr(meta, "default_filter_fields", []):
+        f = meta.get(name)
+        ftype = (f.type if f else "") or ""
+        if ftype == "yesno":
+            out[name] = "Yes,No"
+        elif ftype.startswith("date") or ftype in ("number", "time", "duration"):
+            out[name] = "NOT NULL"
+        else:
+            out[name] = "-NULL"
+    return out
+
+
 def count_rows(
     client: LookerClient,
     model: str,
     explore: str,
     dims: list[str],
     filters: dict[str, str],
+    base_filters: dict[str, str] | None = None,
 ) -> int:
     if not dims:
         return 1
-    sql = client.run_inline(sizing_body(model, explore, dims, filters), fmt="sql")
+    merged = {**(base_filters or {}), **filters}
+    sql = client.run_inline(sizing_body(model, explore, dims, merged), fmt="sql")
     return _parse_count(client.run_sql(count_sql(sql), model=model, fmt="json"))
 
 
@@ -49,7 +68,7 @@ def probe_cardinality(
         if key in cards:
             continue
         try:
-            cards[key] = count_rows(client, model, explore, [f], {})
+            cards[key] = count_rows(client, model, explore, [f], {}, sizing_filters(meta))
             if progress:
                 progress(f"{f}: {cards[key]:,}")
         except (LookerCliError, ValueError) as e:
@@ -68,11 +87,12 @@ def estimate_tables(
     explore: str,
     tables: list[dict],
     progress: Callable[[str], None] | None = None,
+    base_filters: dict[str, str] | None = None,
 ) -> tuple[dict[str, int], dict[str, str]]:
     rows, errors = {}, {}
     for t in tables:
         try:
-            n = count_rows(client, model, explore, t["dimensions"], t["filters"])
+            n = count_rows(client, model, explore, t["dimensions"], t["filters"], base_filters)
             rows[spec_key(t["dimensions"], t["filters"])] = n
             if progress:
                 progress(f"{t['name']}: {n:,} rows")

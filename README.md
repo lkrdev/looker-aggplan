@@ -25,14 +25,14 @@ aggplan skill install --dest <your agent's skills dir>              # 2. install
 
 3. Ask your agent, for example:
 
-   > Using the looker-aggregate-awareness skill, profile the `order_items` explore in the
-   > `thelook` model on my `<profile>` looker-cli profile for the last 90 days. Probe
+   > Using the looker-aggregate-awareness skill, profile the `events` explore in the
+   > `gaming` model on my `<profile>` looker-cli profile for the last 90 days. Probe
    > cardinality and estimate table sizes (OK to run warehouse COUNT queries), then summarize
    > the recommended aggregate tables and coverage.
 
 The agent runs `doctor` and then `run`. It probes and estimates only with your consent, then
 summarizes the plan. For the kind of output to expect, see the
-[bundled example](docs/references/examples/thelook_order_items/README.md).
+[bundled example](docs/references/examples/gaming_events/README.md).
 
 ## Quick start (CLI)
 
@@ -86,31 +86,31 @@ tests and SQL Runner queries are excluded by default.
 | everything else | 0 | 0 |
 
 Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. `analyze`,
-`propose` and `report` are fully offline. The bundled example used 13 / 30 / 36. Full details
+`propose` and `report` are fully offline. The bundled example used 13 / 12 / 13. Full details
 are in the [CLI reference](docs/cli-reference.md#what-talks-to-looker).
 
 ## Example output
 
-From the bundled `thelook` / `order_items` example (90 days):
+From the bundled `gaming` / `events` example (90 days, BigQuery, 3.65 billion-row base table):
 
 | Distinct queries | Total runs | DB runs / runtime | Covered by 10 tables |
 |---|---|---|---|
-| 1,419 | 13,862 | 3,485 / 6,620.6s | 44.0% of runs · 37.8% of runtime |
+| 152 | 2,557 | 572 / 106,083.9s | 53.0% of runs · 57.8% of runtime |
 
 | # | Name | Type | Dims | Measures | Filters | Marginal DB runs | Est. rows |
 |---|---|---|---|---|---|---|---|
-| 1 | `order_items__date__wide` | wide | 3 | 4 | 0 | 550 | 7,662 |
-| 2 | `order_items__date__scoped_created_date_90_days_categor` | scoped | 2 | 1 | 2 | 153 | 522 |
-| 3 | `order_items__order_items_users__none__scoped_created_date_14d310` | scoped | 2 | 3 | 1 | 109 | 21,547 |
+| 1 | `events__date__wide` | wide | 4 | 8 | 0 | 108 | 5,130 |
+| 2 | `events__date__scoped_number_of_users` | scoped | 1 | 2 | 2 | 41 | 59 |
+| 3 | `events__date__scoped_average_ad_revenue_per_user` | scoped | 1 | 5 | 2 | 39 | 59 |
 
 ## Docs
 
 - [CLI reference](docs/cli-reference.md): commands, options, exit codes, artifacts, config keys,
   and Looker call counts.
-- Example run: [README](docs/references/examples/thelook_order_items/README.md) ·
-  [agg_plan.md](docs/references/examples/thelook_order_items/agg_plan.md) ·
-  [agg_plan.json](docs/references/examples/thelook_order_items/agg_plan.json) ·
-  [agg_plan.csv](docs/references/examples/thelook_order_items/agg_plan.csv)
+- Example run: [README](docs/references/examples/gaming_events/README.md) ·
+  [agg_plan.md](docs/references/examples/gaming_events/agg_plan.md) ·
+  [agg_plan.json](docs/references/examples/gaming_events/agg_plan.json) ·
+  [agg_plan.csv](docs/references/examples/gaming_events/agg_plan.csv)
 - Skill references:
   [matching rules](src/aggplan/skills/looker-aggregate-awareness/references/aggregate-awareness-rules.md) ·
   [output schema](src/aggplan/skills/looker-aggregate-awareness/references/output-schema.md) ·

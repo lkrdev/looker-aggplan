@@ -67,6 +67,7 @@ class ExploreMeta:
                 if info.dimension_group and info.timeframe:
                     self.groups.setdefault(info.dimension_group, {})[info.timeframe] = info.name
         self.joins = self._joins(raw.get("joins") or [])
+        self._param_consumers = self._parameter_consumers(raw)
         self.required_fields = self._required(raw)
         self._mcache: dict[str, MeasureClass] = {}
 
@@ -112,13 +113,63 @@ class ExploreMeta:
             out[j["name"]] = {"relationship": j.get("relationship") or "", "parent": parent}
         return out
 
+    def _parameter_consumers(self, raw: dict) -> dict[str, set[str] | None]:
+        """For each parameter / templated filter, the fields whose SQL reads it.
+
+        None means it is read at the explore level (e.g. sql_table_name), so every
+        query depends on it. Consumers are closed transitively over ${field} refs.
+        """
+        out: dict[str, set[str] | None] = {}
+        explore_sql = " ".join(
+            str(raw.get(k) or "")
+            for k in ("sql_table_name", "sql_always_where", "sql_always_having")
+        )
+        # Only SQL matters: html/labels that read a parameter don't change the query.
+        texts = {f.name: f.sql or "" for f in self.fields.values()}
+        for p in (f for f in self.fields.values() if f.kind in ("parameter", "filter")):
+            short = re.escape(p.name.split(".")[-1])
+            pat = re.compile(
+                rf"\{{%\s*(?:parameter|condition)\s+(?:\w+\.)?{short}\s*%\}}"
+                rf"|\b(?:\w+\.)?{short}\._(?:parameter_value|is_filtered|in_query)"
+            )
+            if pat.search(explore_sql):
+                out[p.name] = None
+                continue
+            consumers = {n for n, t in texts.items() if n != p.name and pat.search(t)}
+            changed = True
+            while changed:
+                changed = False
+                for n in texts:
+                    if n in consumers:
+                        continue
+                    view = self.fields[n].view
+                    refs = {
+                        self._resolve_ref(view, r)
+                        for r in _REF_RE.findall(self.fields[n].sql or "")
+                    }
+                    if refs & consumers:
+                        consumers.add(n)
+                        changed = True
+            out[p.name] = consumers
+        return out
+
+    def parameter_is_inert(self, param: str, used_fields: set[str]) -> bool:
+        """A parameter/templated-filter value that no field in the query reads."""
+        consumers = self._param_consumers.get(param)
+        if consumers is None:
+            return False
+        return not (consumers & used_fields)
+
     def _required(self, raw: dict) -> list[str]:
         req: list[str] = []
+        self.default_filter_fields: list[str] = []
         for key in ("always_filter", "conditionally_filter"):
             for item in raw.get(key) or []:
-                name = item.get("field") if isinstance(item, dict) else item
+                # The API returns {"name": field, "value": default}; older shapes use "field".
+                name = (item.get("name") or item.get("field")) if isinstance(item, dict) else item
                 if name:
                     req.append(name)
+                    self.default_filter_fields.append(name)
         for item in raw.get("access_filters") or []:
             name = item.get("field") if isinstance(item, dict) else None
             if name:
