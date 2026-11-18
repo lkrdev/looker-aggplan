@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -14,6 +16,10 @@ from aggplan.config import Config
 from aggplan.core.classify import ExploreMeta
 from aggplan.core.domains import assign_domains
 from aggplan.core.estimate import (
+    GB,
+    PriceOnly,
+    Sizer,
+    SizingBudgetExceeded,
     count_rows,
     estimate_tables,
     probe_cardinality,
@@ -23,7 +29,15 @@ from aggplan.core.estimate import (
 from aggplan.core.normalize import merge_normalized, normalize_parallel, read_table
 from aggplan.core.propose import build_plan
 from aggplan.core.shapes import Excluded, Shape, build_shapes
-from aggplan.looker.cli import LookerClient
+from aggplan.core.warehouse import (
+    is_bigquery,
+    map_partition_field,
+    metadata_sql,
+    parse_metadata,
+    parse_table_ref,
+    partition_date,
+)
+from aggplan.looker.cli import LookerClient, LookerCliError
 from aggplan.looker.queries import HISTORY_FIELDS, HISTORY_FILTER_FIELDS, date_chunks, history_body
 from aggplan.models import Plan
 from aggplan.report.csvout import write_csv
@@ -52,6 +66,7 @@ class Artifacts:
             "domains": "domains.json",
             "plan": "agg_plan.json",
             "estimates": "estimates.json",
+            "warehouse": "warehouse_meta.json",
             "md": "agg_plan.md",
             "csv": "agg_plan.csv",
         }
@@ -214,6 +229,7 @@ def enrich(
     from_file: str | None,
     probe: bool = False,
     log: Log = _noop,
+    price_only: bool = False,
 ) -> dict:
     art = Artifacts(cfg.work_dir())
     if from_file:
@@ -229,6 +245,25 @@ def enrich(
         "joins": len(meta.joins),
         "required_fields": meta.required_fields,
     }
+    wm = _read_json(art.warehouse) if art.warehouse.exists() else {}
+    if client is not None and not from_file and cfg.warehouse.metadata:
+        wm = warehouse_metadata(cfg, client, meta, _usage(art), log)
+        _write_json(art.warehouse, wm)
+    if wm:
+        info["warehouse"] = {
+            k: wm.get(k)
+            for k in (
+                "supported",
+                "partition_column",
+                "partition_field",
+                "cluster_columns",
+                "require_partition_filter",
+                "partitions",
+                "total_rows",
+                "note",
+            )
+            if wm.get(k) is not None
+        }
     if probe:
         if client is None:
             raise ValueError("--probe-cardinality needs Looker access (not --from-file)")
@@ -244,15 +279,38 @@ def enrich(
             ti = meta.time_info(f)
             if ti and cfg.thresholds.max_time_grain in meta.groups.get(ti[0], {}):
                 candidates.add(meta.groups[ti[0]][cfg.thresholds.max_time_grain])
-        cards, errors = probe_cardinality(
-            client, meta, cfg.model, cfg.explore, sorted(candidates), log
-        )
-        base = _base_rows(client, meta, cfg)
+        sizer = _sizer(cfg, client, meta, wm, log)
+        sizer.price_only = price_only
+        try:
+            cards, errors = probe_cardinality(
+                client, meta, cfg.model, cfg.explore, sorted(candidates), log, sizer=sizer
+            )
+        except PriceOnly as p:
+            info.update(
+                price_only=True,
+                queries=p.n,
+                unpriced_queries=p.unpriced,
+                planned_gb=round(p.planned_bytes / GB, 2),
+            )
+            return info
+        base = wm.get("total_rows") or _base_rows(client, meta, cfg, sizer)
         log(f"base rows ({meta.base_view}): {base:,}" if base else "base rows: unknown")
-        _write_json(art.cardinality, {"cards": cards, "errors": errors, "base_rows": base})
+        _write_json(
+            art.cardinality,
+            {
+                "cards": cards,
+                "errors": errors,
+                "base_rows": base,
+                "sampled": sorted(sizer.sampled),
+                "bytes": sizer.query_bytes,
+            },
+        )
         info["probed_fields"] = len(cards)
         info["probe_errors"] = len(errors)
         info["base_rows"] = base
+        info["scan_gb"] = round(sizer.spent_bytes / GB, 2)
+        if sizer.unpriced:
+            info["unpriced_queries"] = sizer.unpriced
     return info
 
 
@@ -261,6 +319,104 @@ def _apply_analyze_settings(cfg: Config, domains_doc: dict) -> None:
     `--max-time-grain`), so propose/estimate/probe stay consistent with it."""
     for k, v in (domains_doc.get("analyze_settings") or {}).items():
         setattr(cfg.thresholds, k, v)
+
+
+def _usage(art: Artifacts) -> Counter:
+    """DB runs per field (selected or filtered), to break partition-mapping ties."""
+    c: Counter = Counter()
+    if not art.queries.exists():
+        return c
+    for r in pd.read_parquet(art.queries).to_dict("records"):
+        for f in json.loads(r["fields"]) + list(json.loads(r["filters"])):
+            c[f] += int(r["runs_db"])
+    return c
+
+
+def warehouse_metadata(
+    cfg: Config, client: LookerClient, meta: ExploreMeta, usage: Counter, log: Log = _noop
+) -> dict:
+    """BigQuery partition/cluster/size metadata for the base table, via SQL Runner."""
+    if not is_bigquery(meta.dialect):
+        return {
+            "supported": False,
+            "note": f"partition metadata not supported for {meta.dialect or 'this dialect'}",
+        }
+    ref = parse_table_ref(meta.raw.get("sql_table_name"))
+    if not ref:
+        return {
+            "supported": False,
+            "note": "base view is a derived or templated table; partition metadata skipped",
+        }
+    results = {}
+    for key, sql in metadata_sql(ref).items():
+        try:
+            results[key] = client.run_sql(sql, model=cfg.model, fmt="json")
+        except LookerCliError as e:
+            return {"supported": False, "note": f"INFORMATION_SCHEMA query failed: {e}"}
+    wm = parse_metadata(ref, results)
+    wm["supported"] = True
+    if cfg.warehouse.partition_field:
+        f = cfg.warehouse.partition_field
+        ti = meta.time_info(f)
+        wm["partition_field"] = {
+            "group": ti[0] if ti else None,
+            "field": f,
+            "fields": [f],
+            "source": "config",
+        }
+    else:
+        wm["partition_field"] = map_partition_field(meta, wm["partition_column"], usage)
+    if wm["partition_column"] and not wm["partition_field"]:
+        wm["note"] = (
+            f"partition column `{wm['partition_column']}` is not exposed by any base-view "
+            "field; add a dimension_group on it (or set warehouse.partition_field) so "
+            "aggregate tables can filter and build incrementally on it"
+        )
+    pf = wm.get("partition_field") or {}
+    log(
+        f"warehouse: partition={wm['partition_column']} -> {pf.get('group') or pf.get('field')}, "
+        f"clustered by {wm['cluster_columns']}, require_partition_filter="
+        f"{wm['require_partition_filter']}, partitions={wm['partitions']}, "
+        f"rows={wm['total_rows']}"
+    )
+    return wm
+
+
+def _sizer(cfg: Config, client: LookerClient, meta: ExploreMeta, wm: dict, log: Log) -> Sizer:
+    base_filters = sizing_filters(meta)
+    pf = (wm or {}).get("partition_field") or {}
+    if wm.get("require_partition_filter") and pf.get("field"):
+        # Sizing queries must carry a partition filter or BigQuery rejects them.
+        base_filters.setdefault(pf["field"], "NOT NULL")
+    sizer = Sizer(
+        client,
+        cfg.model,
+        cfg.explore,
+        connection=meta.connection,
+        base_filters=base_filters,
+        budget_bytes=int(cfg.warehouse.max_scan_gb * GB) if cfg.warehouse.max_scan_gb > 0 else None,
+        supports_cost=bool(meta.raw.get("supports_cost_estimate")),
+        meta=meta,
+    )
+    if wm.get("total_logical_bytes"):
+        # Worst case (whole table): used when dry runs are unsupported or fail.
+        sizer.fallback_bytes = int(wm["total_logical_bytes"])
+    n = cfg.warehouse.sizing_window_days
+    if n:
+        first = partition_date(wm.get("first_partition"))
+        last = partition_date(wm.get("last_partition"))
+        if pf.get("field") and first and last:
+            start = max(first, last - timedelta(days=n - 1))
+            sizer.sample_filter = {
+                pf["field"]: f"{start:%Y/%m/%d} to {last + timedelta(days=1):%Y/%m/%d}"
+            }
+            sizer.sample_group = pf.get("group")
+            total_days = (last - first).days + 1
+            sizer.scale = total_days / max((last - start).days + 1, 1)
+            log(f"sampling: latest {n} days of {total_days}; date-grain counts x{sizer.scale:.1f}")
+        else:
+            log("sampling skipped: needs a mapped partition field and partition range")
+    return sizer
 
 
 def _meta(raw: dict, cfg: Config) -> ExploreMeta:
@@ -328,7 +484,8 @@ def propose(cfg: Config) -> Plan:
     card_doc = _read_json(art.cardinality) if art.cardinality.exists() else {}
     est_doc = _read_json(art.estimates) if art.estimates.exists() else {}
     cards = card_doc.get("cards", {})
-    base_rows = est_doc.get("base_rows") or card_doc.get("base_rows")
+    wm = _read_json(art.warehouse) if art.warehouse.exists() else {}
+    base_rows = est_doc.get("base_rows") or card_doc.get("base_rows") or wm.get("total_rows")
     tzs = sorted({t for t in df["timezone"].dropna().unique() if t})
     plan = build_plan(
         shapes,
@@ -343,6 +500,8 @@ def propose(cfg: Config) -> Plan:
         est_doc.get("rows", {}),
         base_rows,
         est_doc.get("wide_exclusions", {}),
+        warehouse=wm,
+        sampled=set(est_doc.get("sampled", [])),
     )
     art.plan.write_text(plan.model_dump_json(indent=2))
     # Keep the human-readable handoff files in sync with the plan.
@@ -351,12 +510,16 @@ def propose(cfg: Config) -> Plan:
     return plan
 
 
-def _base_rows(client: LookerClient, meta: ExploreMeta, cfg: Config) -> int | None:
+def _base_rows(
+    client: LookerClient, meta: ExploreMeta, cfg: Config, sizer: Sizer | None = None
+) -> int | None:
     """Row count of the explore's base view (distinct primary key)."""
     pks = [f.name for f in meta.fields.values() if f.view == meta.base_view and f.primary_key]
     if not pks:
         return None
-    return count_rows(client, cfg.model, cfg.explore, [pks[0]], {}, sizing_filters(meta))
+    return count_rows(
+        client, cfg.model, cfg.explore, [pks[0]], {}, sizing_filters(meta), sizer=sizer
+    )
 
 
 # ---- estimate -----------------------------------------------------------------------
@@ -368,6 +531,7 @@ def estimate(
     max_rounds: int = 12,
     max_queries: int = 60,
     checks_per_round: int = 10,
+    price_only: bool = False,
 ):
     """Real row counts; trims oversized wide tables and grows undersized ones.
 
@@ -388,7 +552,13 @@ def estimate(
     exclusions: dict[str, list[str]] = doc.get("wide_exclusions", {})
     card_doc = _read_json(art.cardinality) if art.cardinality.exists() else {}
     cards: dict = dict(card_doc.get("cards", {}))
-    base = doc.get("base_rows") or card_doc.get("base_rows")
+    wm = _read_json(art.warehouse) if art.warehouse.exists() else {}
+    base = doc.get("base_rows") or card_doc.get("base_rows") or wm.get("total_rows")
+    sizer = _sizer(cfg, client, meta, wm, log)
+    sizer.sample_scope = "partition"  # table counts drive the row cap: never undercount
+    sizer.price_only = price_only
+    sizer.sampled = set(doc.get("sampled", []))
+    sizer.query_bytes = dict(doc.get("bytes", {}))
     errors: dict = {}
     trimmed: list[dict] = []
     grown: list[dict] = []
@@ -397,29 +567,108 @@ def estimate(
     def save():
         _write_json(
             art.estimates,
-            {"rows": rows, "errors": errors, "base_rows": base, "wide_exclusions": exclusions},
+            {
+                "rows": rows,
+                "errors": errors,
+                "base_rows": base,
+                "wide_exclusions": exclusions,
+                "sampled": sorted(sizer.sampled),
+                "bytes": sizer.query_bytes,
+            },
         )
 
     def count(items: list[dict]) -> None:
         items = items[: max(budget["left"], 0)]
         if not items:
             return
-        got, errs = estimate_tables(
-            client, cfg.model, cfg.explore, items, log, sizing_filters(meta)
-        )
+        got, errs = estimate_tables(client, cfg.model, cfg.explore, items, log, sizer=sizer)
         # Zero-dimension tables are 1 row by definition; no query is run for them.
         budget["left"] -= sum(1 for it in items if it["dimensions"])
         rows.update(got)
         errors.update(errs)
 
     if base is None:
-        base = _base_rows(client, meta, cfg)
+        base = _base_rows(client, meta, cfg, sizer)
         if base is not None:  # no primary key -> no query was run
             budget["left"] -= 1
         log(f"base rows ({meta.base_view}): {base:,}" if base else "base rows: unknown")
     save()
     plan = propose(cfg)
     start_cov = plan.summary.covered_db_runtime_pct
+    try:
+        plan = _estimate_rounds(
+            cfg,
+            client,
+            meta,
+            plan,
+            rows,
+            cards,
+            card_doc,
+            exclusions,
+            errors,
+            trimmed,
+            grown,
+            budget,
+            count,
+            save,
+            base,
+            sizer,
+            log,
+            max_candidates,
+            max_rounds,
+            checks_per_round,
+        )
+    except PriceOnly as p:
+        return {
+            "price_only": True,
+            "queries": p.n,
+            "planned_gb": round(p.planned_bytes / GB, 2),
+            "unpriced_queries": p.unpriced,
+            "note": "first batch only (counting the current plan); trim/grow checks may "
+            "add up to --max-queries more",
+        }
+    except SizingBudgetExceeded:
+        save()  # keep everything counted so far
+        raise
+    return {
+        "queries_used": max_queries - budget["left"],
+        "budget_exhausted": budget["left"] <= 0,
+        "scan_gb": round(sizer.spent_bytes / GB, 2),
+        "unpriced_queries": sizer.unpriced,
+        "sampled_tables": len(sizer.sampled),
+        "base_rows": base,
+        "row_cap_wide": plan.row_cap_wide,
+        "coverage_runtime_pct": {"before": start_cov, "after": plan.summary.covered_db_runtime_pct},
+        "trimmed": trimmed,
+        "size_checks": grown,
+        "wide_exclusions": exclusions,
+        "errors": errors,
+    }
+
+
+def _estimate_rounds(
+    cfg,
+    client,
+    meta,
+    plan,
+    rows,
+    cards,
+    card_doc,
+    exclusions,
+    errors,
+    trimmed,
+    grown,
+    budget,
+    count,
+    save,
+    base,
+    sizer,
+    log,
+    max_candidates,
+    max_rounds,
+    checks_per_round,
+):
+    art = Artifacts(cfg.work_dir())
     for rnd in range(1, max_rounds + 1):
         # 1) count planned tables. A real count can itself change the plan (packing
         # rejects a verified-too-big merge), so new counts mean "not converged yet".
@@ -442,7 +691,9 @@ def estimate(
             plain = [d for d in t.dimensions if not meta.time_info(d)]
             missing = [d for d in plain if d not in cards][: max(budget["left"], 0)]
             if missing:
-                got, errs = probe_cardinality(client, meta, cfg.model, cfg.explore, missing, log)
+                got, errs = probe_cardinality(
+                    client, meta, cfg.model, cfg.explore, missing, log, sizer=sizer
+                )
                 budget["left"] -= len(missing)
                 cards.update(got)
                 errors.update(errs)
@@ -504,18 +755,7 @@ def estimate(
         ]
     )
     save()
-    plan = propose(cfg)
-    return {
-        "queries_used": max_queries - budget["left"],
-        "budget_exhausted": budget["left"] <= 0,
-        "base_rows": base,
-        "row_cap_wide": plan.row_cap_wide,
-        "coverage_runtime_pct": {"before": start_cov, "after": plan.summary.covered_db_runtime_pct},
-        "trimmed": trimmed,
-        "size_checks": grown,
-        "wide_exclusions": exclusions,
-        "errors": errors,
-    }
+    return propose(cfg)
 
 
 # ---- report -------------------------------------------------------------------------

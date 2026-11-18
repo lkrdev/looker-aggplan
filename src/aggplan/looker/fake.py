@@ -21,6 +21,10 @@ class FakeLookerCli:
     fail_session: bool = False
     # Optional: row count as a function of the sizing query body (fields/filters).
     count_fn: object = None
+    # Optional: dry-run bytes for a SQL string; None -> cost_estimate unsupported.
+    cost_fn: object = None
+    # Optional: SQL Runner responses for non-COUNT SQL (e.g. INFORMATION_SCHEMA), by substring.
+    sql_responses: dict = field(default_factory=dict)
     _last_body: dict = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -56,7 +60,10 @@ class FakeLookerCli:
                 text = "[]"
         elif fmt == "sql":
             self._last_body = body
-            text = self.sql_for_body
+            # Embed the body so run_sql can recover it even when SQL is batched.
+            text = self.sql_for_body.replace(
+                "SELECT 1", "SELECT 1 /*aggplan-body:" + json.dumps(body) + ":end*/", 1
+            )
         else:
             text = "[]"
         if out_path is not None:
@@ -64,10 +71,23 @@ class FakeLookerCli:
             return ""
         return text
 
+    def cost_estimate(self, connection: str, sql: str) -> dict:
+        self.calls.append(("cost_estimate", sql))
+        if self.cost_fn is None:
+            raise LookerCliError("cost estimate not supported", "error")
+        return {"cost": self.cost_fn(sql), "cost_unit": "bytes"}
+
     def run_sql(self, sql: str, model: str, fmt: str = "json") -> str:
+        for needle, resp in self.sql_responses.items():
+            if needle in sql:
+                self.calls.append(("run_sql_meta", sql))
+                return json.dumps(resp)
         self.calls.append(("run_sql", sql))
         if self.count_fn is not None:
-            n = self.count_fn(self._last_body)
+            body = self._last_body
+            if "/*aggplan-body:" in sql:
+                body = json.loads(sql.split("/*aggplan-body:", 1)[1].split(":end*/", 1)[0])
+            n = self.count_fn(body)
         else:
             n = self.row_counts.pop(0) if self.row_counts else 0
         return json.dumps([{"row_count": n}])

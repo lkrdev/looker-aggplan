@@ -13,5 +13,12 @@
 | Very large explores (many shapes) | `thresholds.top_shapes` caps the shapes planned (default 5000). Raise `min_runs_any` |
 | Several query timezones flagged | An aggregate table matches one timezone. Standardize the timezone, or create per-timezone tables |
 | A wide table is too big after `estimate` | Lower `max_dims_wide`, set `max_time_grain: month`, or run `enrich --probe-cardinality` so packing respects `max_rows_wide` |
+| Exit code 2: "sizing would scan X GB across N queries … over the … GB budget" | The dry-run price of the next batch would exceed `--max-scan-gb` (default 1000). Nothing in that batch ran, and earlier counts are saved. With the user's consent: add `--sizing-window-days 30` (big partitioned tables), lower `--max-queries`, or raise `--max-scan-gb` |
+| `unpriced_queries` > 0 | Neither a dry-run price nor the table size was available (non-BigQuery or metadata off, and no dry-run support or a failed dry run), so those queries ran unpriced. If a dry run fails but warehouse metadata is known, the query is priced at full-table size and stays budget-protected. On BigQuery, keep `warehouse.metadata` on |
+| Want the cost before running anything | Add `--price-only` to `enrich --probe-cardinality` or `estimate` (no `--yes` needed). It reports `queries` and `planned_gb` and runs no sizing queries. For `estimate`, this is the first batch only |
+| `warehouse.note`: "INFORMATION_SCHEMA query failed: …" (often 403 / access denied) | The Looker connection's service account needs metadata access on the dataset (for example BigQuery Metadata Viewer, or Data Viewer) to read `INFORMATION_SCHEMA`. The API user also needs `use_sql_runner`. aggplan continues without partition awareness, or skip it with `--no-warehouse-metadata` |
+| `warehouse.note`: "partition column `X` is not exposed by any base-view field" | Add a `dimension_group` on `${TABLE}.X` in the base view, or set `warehouse.partition_field: <view>.<field>` in `aggplan.yaml`. Without it, there are no `increment_key` suggestions and no sampling |
+| `warehouse.note`: "base view is a derived or templated table" | `sql_table_name` uses Liquid or a subquery (or it's a derived table), so partition metadata is skipped. This is expected |
+| `BLOCKER:` note on a table | The base table has `require_partition_filter = true` and the table's build has no partition filter. Follow the options in the note |
 
 Exit codes: 0 ok · 2 config/usage · 3 looker-cli/auth · 4 permission · 5 no eligible shapes.

@@ -1,6 +1,6 @@
 # Aggregate awareness plan: `gaming/events`
 
-Generated 2026-11-18T16:51:52+00:00 · window 90 days · dialect `bigquery_standard_sql` · schema v1
+Generated 2026-11-18T18:04:12+00:00 · window 90 days · dialect `bigquery_standard_sql` · schema v1
 
 ## Summary
 
@@ -15,6 +15,17 @@ Generated 2026-11-18T16:51:52+00:00 · window 90 days · dialect `bigquery_stand
 | Base table rows | 3,654,795,534 |
 | Wide-table row cap | 5,000,000 |
 | Recommended tables | 10 |
+
+## Warehouse partitioning (base table)
+
+| Property | Value |
+|---|---|
+| Partitioned by | `DATE(event)` (day) |
+| Mapped LookML field | `events.event` |
+| Clustered by | `user_id`, `event_name` |
+| require_partition_filter | False |
+| Partitions | 273 (20220603 → 20230302) |
+| Rows / size | 3,654,795,534 / 971.8 GB |
 
 > **Required fields** (always_filter / access filters) are included in every table: `events.event_date`
 
@@ -55,12 +66,18 @@ events.total_revenue
 events.total_revenue_after_UA
 events.total_revenue_from_paid_users
 ```
+**Suggested materialization**
+```
+increment_key: "events.event_date"
+increment_offset: 3
+```
 **Developer notes**
 - Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).
 - Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.
 - Includes fields required by always_filter/conditionally_filter/access filters: events.event_date
 - Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
 - Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA
+- Small table (5,130 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data.
 Example query ids: 1242, 43, 1254, 18672, 4714
 
 ### 2. `events__date__scoped_number_of_users` (scoped)
@@ -81,11 +98,17 @@ events.number_of_users
 events.event_date: "2023/01/01 to 2023/03/01"
 events.game_name: "Lookerwood Farm"
 ```
+**Suggested materialization**
+```
+increment_key: "events.event_date"
+increment_offset: 3
+```
 **Developer notes**
 - Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).
 - Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.
 - Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
 - Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
+- Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data.
 Example query ids: 1255, 1235, 1236
 
 ### 3. `events__date__scoped_average_ad_revenue_per_user` (scoped)
@@ -109,12 +132,18 @@ events.total_iap_revenue
 events.event_date: "2023/01/01 to 2023/03/01"
 events.game_name: "Lookerwood Farm"
 ```
+**Suggested materialization**
+```
+increment_key: "events.event_date"
+increment_offset: 3
+```
 **Developer notes**
 - Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).
 - Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.
 - Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
 - Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
 - Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user
+- Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data.
 Example query ids: 1236, 4723, 4721, 4713, 1254
 
 ### 4. `events__none__scoped_number_of_users` (scoped)
@@ -293,11 +322,17 @@ events.number_of_new_users
 events.event_date: "2023/01/01 to 2023/03/01"
 events.game_name: "Lookerwood Farm"
 ```
+**Suggested materialization**
+```
+increment_key: "events.event_date"
+increment_offset: 3
+```
 **Developer notes**
 - Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).
 - Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.
 - Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.
 - Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
+- Small table (118 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data.
 Example query ids: 1245
 
 ## Approximate count-distinct opportunities

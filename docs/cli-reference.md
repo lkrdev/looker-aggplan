@@ -8,6 +8,8 @@ overview and a quick start, see the [README](../README.md).
   [enrich](#enrich) · [analyze](#analyze) · [propose](#propose) · [estimate](#estimate) ·
   [report](#report) · [run](#run) · [schema](#schema) · [skill install](#skill-install)
 - [Configuration reference](#configuration-reference)
+- Sizing and BigQuery: [cost guard](#sizing-cost-guard) ·
+  [sampling](#sampling---sizing-window-days) · [partition awareness](#partition-awareness-bigquery)
 
 ## Global behavior
 
@@ -24,7 +26,7 @@ human summary. Errors are printed to stderr as `ERROR: ...` with a `Fix: ...` hi
 | Code | Meaning | Typical causes |
 |---|---|---|
 | `0` | Success | |
-| `2` | Config or usage error | Missing `--model`/`--explore`, unreadable file, missing artifact from an earlier stage, `estimate` without `--yes`, `skill install` target already exists |
+| `2` | Config or usage error | Missing `--model`/`--explore`, unreadable file, missing artifact from an earlier stage, `estimate` without `--yes`, `skill install` target already exists, **sizing scan budget exceeded** (`--max-scan-gb`; progress so far is saved) |
 | `3` | looker-cli / Looker error | `looker-cli` not on `PATH`, auth failure, network/timeout, explore not found, a failed `doctor` check that isn't a permission error |
 | `4` | Permission denied | API user lacks `see_system_activity`, model access or `use_sql_runner` (including a `doctor` check failing on permissions) |
 | `5` | No eligible query shapes | `analyze`/`run` found nothing to recommend (lower `min_runs_any`, widen `--days`) |
@@ -52,11 +54,12 @@ All stage commands read and write files in a per-explore **work directory**:
 ├── queries.parquet      # ingest:  one row per distinct query (runs, DB runs, DB runtime)
 ├── ingest_meta.json     # ingest:  mode, window, chunks, truncated chunks, totals
 ├── explore_meta.json    # enrich:  raw lookml_model_explore response
-├── cardinality.json     # enrich --probe-cardinality / estimate: distinct counts, base rows
+├── warehouse_meta.json  # enrich (BigQuery): partitioning, clustering, partition range, rows/bytes
+├── cardinality.json     # enrich --probe-cardinality / estimate: distinct counts, base rows, bytes per query
 ├── shapes.parquet       # analyze: eligible query shapes and their filter variants
 ├── excluded.parquet     # analyze: excluded queries and the reason
 ├── domains.json         # analyze: domains, weight (runtime or runs), analyze_settings
-├── estimates.json       # estimate: real row counts, errors, base rows, wide exclusions
+├── estimates.json       # estimate: real row counts, errors, base rows, wide exclusions, bytes per query
 ├── agg_plan.json        # propose / estimate: the plan (schema: `aggplan schema`)
 ├── agg_plan.md          # propose / estimate / report: human-readable plan
 └── agg_plan.csv         # propose / estimate / report: one row per recommended table
@@ -71,36 +74,145 @@ All Looker access goes through the `looker-cli` binary
 (`looker-cli --timeout <looker.timeout> [--profile P] [--port N] [--token-file] ...`).
 Calls fall into three groups:
 
-- **Looker API only:** `session`, `lookml_model_explore`. No SQL runs.
+- **Looker API only:** `session`, `lookml_model_explore`, and the dry-run
+  `connection_cost_estimate`. No SQL runs against your data.
 - **System Activity:** `run_inline_query` on model `system__activity`, explore
   `history`. This runs on Looker's internal database, not your warehouse.
-- **Warehouse:** a *size measurement* is `run_inline_query` (format `sql`, which only
-  generates SQL), then `create_sql_query` + `run_sql_query` of
+- **Warehouse metadata (BigQuery only):** during `enrich`, 3 small `INFORMATION_SCHEMA`
+  queries (`COLUMNS`, `TABLES` + `TABLE_OPTIONS`, `PARTITIONS`) on the explore's base
+  table, run through SQL Runner (`create_sql_query` + `run_sql_query`). They go through the
+  model's own connection, so no local BigQuery credentials are needed. See
+  [Partition awareness](#partition-awareness-bigquery).
+- **Warehouse sizing:** a *size measurement* is `run_inline_query` (format `sql`, which
+  only generates SQL), then `create_sql_query` + `run_sql_query` of
   `SELECT COUNT(*) AS row_count FROM (<generated SQL>) AS aggplan_sizing`. That's 3 API
-  calls and **1 warehouse query**. Only `enrich --probe-cardinality` and
-  `estimate --yes` do this. Tables with no dimensions are 1 row by definition, so no
-  query runs for them.
+  calls (4 with the dry-run price) and **1 warehouse query**. Only
+  `enrich --probe-cardinality` and `estimate --yes` do this, and every batch is
+  [priced before it runs](#sizing-cost-guard). Tables with no dimensions are 1 row by
+  definition, so no query runs for them.
 
 | Command | Looker API calls | System Activity queries | Warehouse queries |
 |---|---|---|---|
 | `doctor` | ≤ 3: `session` and 2 × `lookml_model_explore` (plus a local `looker-cli version`) | 0 | 0 |
 | `ingest` | `ceil(days / chunk_days)` | `ceil(days / chunk_days)` (default 90 / 7 → 13) | 0 |
-| `enrich` | 1 `lookml_model_explore` | 0 | 0 |
-| `enrich --probe-cardinality` | 1 + 3 × warehouse queries | 0 | `1 + D` (see [enrich](#enrich)) |
-| `estimate --yes` | 3 × warehouse queries | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known |
+| `enrich` | 1 `lookml_model_explore` (+ 6 for metadata on BigQuery) | 0 | 3 `INFORMATION_SCHEMA` queries on BigQuery, otherwise 0 |
+| `enrich --probe-cardinality` | the above + 3–4 per sizing query | 0 | the above + `D`, plus 1 base row count unless BigQuery metadata supplied it (see [enrich](#enrich)) |
+| `estimate --yes` | 3–4 per sizing query | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known |
 | `analyze`, `propose`, `report`, `schema` | 0 | 0 | 0 |
 
 **Worked example** (the bundled [`gaming` / `events` run](references/examples/gaming_events/README.md),
 90 days, 7-day chunks): `ingest` = 13 System Activity queries. The probe measured 11
-fields + 1 base row count = 12 warehouse queries (37 API calls). `estimate` used 13
-warehouse queries (39 API calls).
+fields + 1 base row count = 12 warehouse queries. `estimate` used 13 warehouse queries.
+A later re-run of the same explore with partition awareness got the base row count from
+`INFORMATION_SCHEMA` instead. Its `--price-only` dry runs priced the probe at 11 queries /
+586.25 GB (56.58 GB with `--sizing-window-days 30`, about 10× less), and the first estimate
+batch at 7 queries / 261.35 GB.
 
 **Sizing and `always_filter`:** every sizing query (probe, base row count and
 `estimate`) replaces the explore's `always_filter` / `conditionally_filter` defaults
 (for example "last 7 days") with match-all filters: `NOT NULL` for date, time and number
 fields, `Yes,No` for yesno fields, and `-NULL` otherwise. That way the counts cover all
 the data an aggregate table would hold. A table's own filters still apply on top.
-Access filters are left alone (Looker enforces them per user).
+Access filters are left alone (Looker enforces them per user). If the base table has
+`require_partition_filter = true`, sizing queries also add a match-all (`NOT NULL`)
+filter on the mapped partition field so BigQuery accepts them.
+
+### Sizing cost guard
+
+`enrich --probe-cardinality` and `estimate` price every batch of COUNT queries
+**before** running it:
+
+1. **Dry run:** if the explore reports `supports_cost_estimate`, each query is priced with
+   Looker's `connection_cost_estimate` endpoint (`looker-cli api metadata
+   connection_cost_estimate`). This reads no data.
+2. **Full-table fallback:** if dry runs aren't supported, or pricing a query fails, that
+   query is assumed to scan the whole base table (`total_logical_bytes` from warehouse
+   metadata). It stays budget-protected.
+3. **Unpriced:** only when the table size is unknown too does a query run unpriced. It is
+   counted in `unpriced_queries`.
+
+If the cumulative bytes would exceed `warehouse.max_scan_gb` (default 1000 GB; flag
+`--max-scan-gb`; `0` = unlimited), **nothing in that batch runs**. The command exits `2`
+with hints: raise `--max-scan-gb`, use `--sizing-window-days N`, or lower
+`--max-queries`. Everything counted so far is saved. The JSON output reports `scan_gb`
+(and `unpriced_queries` if any), and `cardinality.json` / `estimates.json` record the
+bytes per query. GB here means 1024³ bytes.
+
+**`--price-only`** (on `enrich --probe-cardinality` and `estimate`) generates the sizing
+SQL, prices it by dry run, and exits **without running any sizing query**. `estimate
+--price-only` doesn't need `--yes`. The JSON output is `price_only: true`, `queries`,
+`planned_gb` and `unpriced_queries`:
+
+- For the probe, this is the full price of the probe.
+- For `estimate`, it covers the first batch only (counting the current plan). Its `note`
+  says that trim and grow checks may add up to `--max-queries` more queries.
+- If the base row count is still unknown (no BigQuery metadata, no probe), the first
+  estimate batch is that single base-row COUNT.
+
+`enrich --price-only` still fetches the explore metadata and, on BigQuery, runs the 3
+small `INFORMATION_SCHEMA` queries. Use `--price-only` to quote an exact GB figure before
+asking for consent.
+
+### Sampling (`--sizing-window-days`)
+
+`--sizing-window-days N` (or `warehouse.sizing_window_days`) restricts sizing queries
+to the latest `N` days of partitions. It needs a mapped partition field and a partition
+range from warehouse metadata. Counts that include the partition dimension_group are
+scaled by `total partition days / N`.
+
+- **`estimate`** samples **only** tables whose dimensions include the partition
+  dimension_group. They are scaled and get `est_rows_source: "sampled"`. All other tables
+  are counted over the full table, so the row cap check stays reliable.
+- **Probe** (`enrich --probe-cardinality`) applies the window to every query. Partition-group
+  counts are scaled, but plain-dimension cardinalities are **lower bounds** for the window
+  (they are listed under `sampled` in `cardinality.json`).
+
+On the example explore (daily partitions, 273 days), `--sizing-window-days 30` cut the
+probe's dry-run price from 586.25 GB to 56.58 GB (about 10×).
+
+### Partition awareness (BigQuery)
+
+When `enrich` fetches metadata from the API, the dialect is BigQuery and
+`warehouse.metadata` is `true` (opt out with `--no-warehouse-metadata` on `enrich` or
+`run`), aggplan:
+
+1. Parses the base view's `sql_table_name` (`project.dataset.table` or
+   `dataset.table`, backticks and alias allowed). Liquid, subqueries and derived tables
+   are skipped with a note.
+2. Runs the 3 `INFORMATION_SCHEMA` queries through SQL Runner and writes
+   `warehouse_meta.json`: partition column, expression and granularity
+   (day/hour/month/year/integer range), cluster columns, `require_partition_filter`,
+   partition count and first/last partition, total rows and logical bytes.
+3. Maps the partition column to a base-view LookML field whose SQL references
+   `${TABLE}.<column>`. It prefers a dimension_group, breaking ties by query usage.
+   Override with `warehouse.partition_field`. An unmapped column gets a note: add a
+   dimension_group on it.
+4. Uses the metadata's total rows as the **base row count**, so no COUNT query is needed
+   and the `min_reduction_factor` cap applies even without a probe.
+
+Other dialects get the note "partition metadata not supported for <dialect>". If an
+`INFORMATION_SCHEMA` query fails, the note says so and the run continues without
+partition awareness.
+
+The plan then gains:
+
+- `Plan.warehouse`: a summary of the above, rendered as **Warehouse partitioning
+  (base table)** in `agg_plan.md`. It deliberately leaves out the fully qualified table
+  name (project/dataset), which stays only in the local `warehouse_meta.json`, so plans
+  are safe to share as far as table names go.
+- Per table, `materialization` (shown as **Suggested materialization**):
+  - `increment_key` (the partition dimension) and `increment_offset`
+    (`warehouse.increment_offset`, default 3), when the table contains the partition
+    dimension. It is only included when queries use that dimension; it is never forced in.
+  - `partition_keys` = [partition dimension] and `cluster_keys` = up to 4 most-filtered
+    non-time dimensions, only when `est_rows ≥ warehouse.partition_min_rows`
+    (1,000,000). Smaller tables get a note: "Small table (…): no partition_keys/cluster_keys
+    needed".
+- With `require_partition_filter = true`, every table whose build query has no partition
+  filter gets a **`BLOCKER:`** note, because the PDT build would fail. The note lists the
+  options: bake in a partition filter that matching queries also carry (the table then
+  only serves those queries), relax the option on the base table, or validate an
+  incremental build on a dev branch.
 
 ### The workload being analyzed
 
@@ -193,36 +305,49 @@ aggplan ingest -m my_model -e my_explore --from-file history.csv
 
 ```text
 aggplan enrich [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-dir DIR]
-               [--from-file FILE] [--probe-cardinality | --no-probe-cardinality] [--json]
+               [--from-file FILE] [--probe-cardinality | --no-probe-cardinality]
+               [--no-warehouse-metadata] [--max-scan-gb GB] [--sizing-window-days N]
+               [--price-only] [--json]
 ```
 
 Fetches the explore's LookML metadata (fields, types, SQL, joins, dialect, required
-fields) and optionally measures field cardinality.
+fields). On BigQuery it also reads the base table's partition metadata. Optionally it
+measures field cardinality.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--from-file` | path | – | Read a saved `lookml_model_explore` JSON instead of calling Looker. |
-| `--probe-cardinality` / `--no-probe-cardinality` | flag | off | Distinct-value count per candidate dimension: `COUNT(*)` over Looker's GROUP BY SQL, run through SQL Runner. Also counts the base table rows. **Runs warehouse queries.** Needs `ingest` first and live Looker access (not compatible with `--from-file`). If `analyze` has already run, the probe reuses its `max_time_grain` / `min_runs_any`. |
+| `--from-file` | path | – | Read a saved `lookml_model_explore` JSON instead of calling Looker. Skips warehouse metadata (a previous `warehouse_meta.json` is reused). |
+| `--probe-cardinality` / `--no-probe-cardinality` | flag | off | Distinct-value count per candidate dimension: `COUNT(*)` over Looker's GROUP BY SQL, run through SQL Runner. **Runs warehouse queries.** Needs `ingest` first and live Looker access (not compatible with `--from-file`). If `analyze` has already run, the probe reuses its `max_time_grain` / `min_runs_any`. |
+| `--no-warehouse-metadata` | flag | off | Skip BigQuery partition and cluster metadata (`warehouse.metadata: false`). |
+| `--max-scan-gb` | float | `1000` (`warehouse.max_scan_gb`) | Probe scan budget, [priced by dry run first](#sizing-cost-guard). `0` = unlimited. |
+| `--sizing-window-days` | int | – (`warehouse.sizing_window_days`) | [Sample](#sampling---sizing-window-days) the latest N days of partitions. Plain-dimension cardinalities become window lower bounds. |
+| `--price-only` | flag | off | With `--probe-cardinality`: price the probe by dry run and exit without running it. Output: `price_only`, `queries`, `planned_gb`, `unpriced_queries`. |
 
 Plus [common options](#common-options).
 
-**Looker calls:** 1 `lookml_model_explore` (0 with `--from-file`). With
-`--probe-cardinality`: `1 + D` warehouse queries (3 API calls each). Here `D` is the
+**Looker calls:** 1 `lookml_model_explore` (0 with `--from-file`). On BigQuery, also 3
+`INFORMATION_SCHEMA` metadata queries ([partition awareness](#partition-awareness-bigquery)).
+With `--probe-cardinality`: `D` sizing queries, plus 1 base row count unless BigQuery
+metadata supplied it. Here `D` is the
 distinct dimensions and filter fields used by eligible shapes, plus each used
 dimension group at `max_time_grain` (time fields are counted once per
-group:timeframe). The `+1` is the base view's row count via its primary key, which is
-skipped if the base view has no primary key. Probe failures are recorded and don't
-stop the run. Sizing queries neutralize `always_filter` defaults (see
+group:timeframe). The base row count comes from BigQuery metadata when available.
+Otherwise it is a COUNT on the base view's primary key, which is skipped if there is
+no primary key. The whole probe is one priced batch: if it exceeds `--max-scan-gb`,
+nothing runs and the command exits `2`. Probe failures are recorded and don't stop the
+run. Sizing queries neutralize `always_filter` defaults (see
 [Sizing and `always_filter`](#what-talks-to-looker)).
 
-**Writes:** `explore_meta.json`; with probe, `cardinality.json`. **Reads (probe):**
-`queries.parquet`.
+**Writes:** `explore_meta.json`; on BigQuery, `warehouse_meta.json`; with probe,
+`cardinality.json`. JSON output adds `warehouse` (summary), and with the probe
+`scan_gb` / `unpriced_queries`. **Reads (probe):** `queries.parquet`.
 
 > [!TIP]
 > The base row count enables the `min_reduction_factor` row cap for wide tables,
 > and cardinalities let `propose` size wide tables and skip high-cardinality filters.
 
 ```bash
+aggplan enrich --profile <profile> --port 443 -m my_model -e my_explore --probe-cardinality --price-only
 aggplan enrich --profile <profile> --port 443 -m my_model -e my_explore --probe-cardinality
 ```
 
@@ -299,7 +424,9 @@ Plus `-c`, `-m`, `-e`, `--out-dir`, `--json`.
 
 **Looker calls:** none. **Reads:** `queries.parquet`, `explore_meta.json`,
 `shapes.parquet`, `excluded.parquet`, `domains.json`, and `cardinality.json` /
-`estimates.json` if present. Uses `analyze_settings` from `domains.json`.
+`estimates.json` if present. Uses `analyze_settings` from `domains.json`, and
+`warehouse_meta.json` (if present) for the base row count, `Plan.warehouse` and
+per-table `materialization` (see [partition awareness](#partition-awareness-bigquery)).
 **Writes:** `agg_plan.json`, `agg_plan.md`, `agg_plan.csv`.
 
 ```bash
@@ -310,7 +437,8 @@ aggplan propose -m my_model -e my_explore --max-tables 6
 
 ```text
 aggplan estimate [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-dir DIR]
-                 [--max-candidates N] [--max-queries N] --yes [--json]
+                 [--max-candidates N] [--max-queries N] [--max-scan-gb GB]
+                 [--sizing-window-days N] [--price-only] --yes [--json]
 ```
 
 Measures real row counts for planned tables in the warehouse, then re-proposes. It
@@ -326,30 +454,40 @@ works in rounds (at most 12):
 It stops when nothing changes or the budget is spent, then counts any uncounted
 tables in the final plan. Every count neutralizes the explore's `always_filter` /
 `conditionally_filter` defaults and keeps each table's own filters (see
-[Sizing and `always_filter`](#what-talks-to-looker)).
+[Sizing and `always_filter`](#what-talks-to-looker)). Each batch is
+[priced before it runs](#sizing-cost-guard).
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--yes` | flag | off | **Required.** Confirms you agree to run warehouse queries. Without it the command exits `2`. |
+| `--yes` | flag | off | **Required** (unless `--price-only`). Confirms you agree to run warehouse queries. Without it the command exits `2`. |
+| `--price-only` | flag | off | Price the first batch (counting the current plan) by dry run and exit without running anything. No `--yes` needed. Output: `price_only`, `queries`, `planned_gb`, `unpriced_queries`, `note` (trim and grow checks may add up to `--max-queries` more). |
 | `--max-queries` | int | `60` | Total warehouse COUNT query budget (counting, trimming probes and size checks). |
+| `--max-scan-gb` | float | `1000` (`warehouse.max_scan_gb`) | Total GB the sizing queries may scan, priced by dry run first. If a batch would exceed it, nothing in the batch runs, progress is saved and the command exits `2`. `0` = unlimited. |
+| `--sizing-window-days` | int | – (`warehouse.sizing_window_days`) | [Sample](#sampling---sizing-window-days) the latest N days, but only for tables that contain the partition dimension_group (scaled, `sampled`). Other tables are counted in full. |
 | `--max-candidates` | int | all | Only count the top N planned tables per round. |
 
 Plus [common options](#common-options).
 
-**Looker calls:** at most `--max-queries` warehouse queries (3 API calls each). If
-base rows aren't known yet and the base view has a primary key, one of them is the base
-row count. Zero-dimension tables (1 row by definition) run no query and don't use the
-budget, so `queries_used` equals the number of warehouse queries actually run. Failed
-counts are recorded under `errors`. **Reads:** analysis artifacts, `cardinality.json`,
-`estimates.json`. **Writes:** `estimates.json`, `cardinality.json` (if new
-cardinalities were probed), `agg_plan.json`, `agg_plan.md`, `agg_plan.csv`.
+**Looker calls:** at most `--max-queries` warehouse queries (3 API calls each, plus 1
+dry-run call when supported). If base rows aren't known yet (from the probe or BigQuery
+metadata) and the base view has a primary key, one of them is the base row count.
+Zero-dimension tables (1 row by definition) run no query and don't use the budget, so
+`queries_used` equals the number of warehouse queries actually run. Failed counts are
+recorded under `errors`. **Reads:** analysis artifacts, `warehouse_meta.json`,
+`cardinality.json`, `estimates.json`. **Writes:** `estimates.json` (including bytes
+and sampled flags per query), `cardinality.json` (if new cardinalities were probed),
+`agg_plan.json`, `agg_plan.md`, `agg_plan.csv`.
 
-The JSON result includes `queries_used`, `budget_exhausted`, `base_rows`,
-`row_cap_wide`, `coverage_runtime_pct` (before/after), `trimmed`, `size_checks`,
-`wide_exclusions` and `errors`.
+The JSON result includes `queries_used`, `budget_exhausted`, `scan_gb`,
+`unpriced_queries`, `sampled_tables`, `base_rows`, `row_cap_wide`,
+`coverage_runtime_pct` (before/after), `trimmed`, `size_checks`, `wide_exclusions` and
+`errors`.
 
 ```bash
+aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --price-only   # quote GB first
 aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --yes
+aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --yes \
+  --max-scan-gb 200 --sizing-window-days 30      # large partitioned table
 ```
 
 ### report
@@ -376,7 +514,8 @@ aggplan report -m my_model -e my_explore --formats md
 ```text
 aggplan run [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-dir DIR]
             [--history-file FILE] [--explore-file FILE] [--days N] [--refresh]
-            [--min-runs-scoped N] [--max-tables N] [--target-coverage PCT] [--json]
+            [--min-runs-scoped N] [--max-tables N] [--target-coverage PCT]
+            [--no-warehouse-metadata] [--json]
 ```
 
 Runs `ingest → enrich → analyze → propose → report`. If `queries.parquet` /
@@ -392,12 +531,14 @@ matching file option. `run` never probes cardinality and never runs `estimate`.
 | `--min-runs-scoped` | int | `50` | See [propose](#propose). |
 | `--max-tables` | int | `10` | See [propose](#propose). |
 | `--target-coverage` | float | `80.0` | See [propose](#propose). |
+| `--no-warehouse-metadata` | flag | off | Skip BigQuery partition metadata during the enrich step. |
 
 Plus [common options](#common-options). Chunk size and other ingest settings come from
 `aggplan.yaml`.
 
-**Looker calls:** those of `ingest` + `enrich` (without probe) when not cached;
-otherwise none. **Writes:** all artifacts except `cardinality.json` and `estimates.json`.
+**Looker calls:** those of `ingest` + `enrich` (without probe, but with the 3
+BigQuery metadata queries) when not cached; otherwise none. **Writes:** all artifacts
+except `cardinality.json` and `estimates.json`.
 **Exit:** `5` if no eligible shapes.
 
 ```bash
@@ -510,6 +651,20 @@ Performance notes:
 | `analyze.approximate_measures` | `[]` | Measures that have (or will have) `allow_approximate_optimization: yes`. They are treated as roll-up on HLL dialects. |
 | `analyze.hll_dialects` | `[bigquery_standard_sql, snowflake, redshift, presto, trino, databricks, spark3, starburst, athena]` | Dialects where approximate (HLL) optimization applies. |
 
+### `warehouse`
+
+See [partition awareness](#partition-awareness-bigquery), the
+[sizing cost guard](#sizing-cost-guard) and [sampling](#sampling---sizing-window-days).
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `warehouse.metadata` | `true` | enrich, run | BigQuery only: read the base table's partition and cluster metadata (3 `INFORMATION_SCHEMA` queries via SQL Runner). Flag: `--no-warehouse-metadata`. |
+| `warehouse.partition_field` | – | enrich | Override the LookML field mapped to the partition column, e.g. `events.event_date`. |
+| `warehouse.max_scan_gb` | `1000.0` | probe, estimate | Total GB the sizing queries may scan, priced before running. `0` = unlimited. Flag: `--max-scan-gb`. |
+| `warehouse.sizing_window_days` | – | probe, estimate | Size using only the latest N days of partitions. `estimate` samples only tables containing the partition dimension_group (scaled, `est_rows_source: "sampled"`) and counts others in full. The probe windows every query (plain-dimension cardinalities are lower bounds). Flag: `--sizing-window-days`. |
+| `warehouse.partition_min_rows` | `1000000` | propose | Suggest `partition_keys` / `cluster_keys` only for tables at least this big. |
+| `warehouse.increment_offset` | `3` | propose | `increment_offset` suggested with `increment_key`. |
+
 Example:
 
 ```yaml
@@ -526,4 +681,7 @@ thresholds:
   max_time_grain: date
 analyze:
   approximate_measures: [users.count_distinct_users]
+warehouse:
+  max_scan_gb: 200
+  sizing_window_days: 30
 ```

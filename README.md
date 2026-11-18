@@ -81,11 +81,14 @@ tests and SQL Runner queries are excluded by default.
 | Command | System Activity queries | Warehouse queries |
 |---|---|---|
 | `ingest` | `ceil(days / chunk_days)` (default 13) | 0 |
-| `enrich --probe-cardinality` | 0 | 1 + candidate fields |
+| `enrich --probe-cardinality` | 0 | candidate fields (+1 base count without BigQuery metadata) |
 | `estimate --yes` | 0 | ≤ `--max-queries` (default 60) |
 | everything else | 0 | 0 |
 
-Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. `analyze`,
+Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. Probe and estimate
+batches are priced by dry run first (`--price-only` only prices them) and stop before running
+if they'd exceed `--max-scan-gb` (default 1 TB). On BigQuery, `enrich` also runs 3 tiny
+`INFORMATION_SCHEMA` queries to read partitioning. `analyze`,
 `propose` and `report` are fully offline. The bundled example used 13 / 12 / 13. Full details
 are in the [CLI reference](docs/cli-reference.md#what-talks-to-looker).
 

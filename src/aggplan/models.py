@@ -17,6 +17,15 @@ class Coverage(BaseModel):
     db_runtime_s: float = 0.0
 
 
+class Materialization(BaseModel):
+    """Suggested aggregate_table materialization settings (developer decides)."""
+
+    increment_key: str | None = None
+    increment_offset: int | None = None
+    partition_keys: list[str] = Field(default_factory=list)
+    cluster_keys: list[str] = Field(default_factory=list)
+
+
 class AggTable(BaseModel):
     name: str
     type: Literal["wide", "scoped"]
@@ -32,10 +41,11 @@ class AggTable(BaseModel):
         description="Coverage not already provided by higher-priority tables.",
     )
     est_rows: int | None = None
-    est_rows_source: Literal["estimate", "probe", "unknown"] = "unknown"
+    est_rows_source: Literal["estimate", "sampled", "probe", "unknown"] = "unknown"
     reduction_factor: float | None = Field(
         default=None, description="base_rows / est_rows (higher is better)."
     )
+    materialization: Materialization = Field(default_factory=Materialization)
     notes: list[str] = Field(default_factory=list)
     example_query_ids: list[str] = Field(default_factory=list)
 
@@ -93,6 +103,10 @@ class Plan(BaseModel):
     base_rows: int | None = None
     row_cap_wide: int | None = None
     wide_exclusions: dict[str, list[str]] = Field(default_factory=dict)
+    warehouse: dict = Field(
+        default_factory=dict,
+        description="Base-table partition/cluster metadata (BigQuery) and mapped fields.",
+    )
     pending_size_checks: list[list[str]] = Field(
         default_factory=list,
         description="Wide-table dimension sets rejected only by the cardinality-product "

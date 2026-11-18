@@ -77,6 +77,21 @@ class AnalyzeConfig(BaseModel):
     )
 
 
+class WarehouseConfig(BaseModel):
+    # BigQuery only: read partition/cluster metadata of the base table during enrich
+    # (INFORMATION_SCHEMA via Looker SQL Runner; tiny metadata queries).
+    metadata: bool = True
+    # Override the LookML field mapped to the partition column (e.g. "events.event_date").
+    partition_field: str | None = None
+    # Total bytes probe/estimate may scan, priced by dry run before running.
+    max_scan_gb: float = 1000.0
+    # Size using only the latest N days of partitions; date-grain counts are scaled up.
+    sizing_window_days: int | None = None
+    # Suggest partition_keys/cluster_keys only for tables at least this big.
+    partition_min_rows: int = 1_000_000
+    increment_offset: int = 3
+
+
 class Config(BaseModel):
     model: str | None = None
     explore: str | None = None
@@ -85,6 +100,7 @@ class Config(BaseModel):
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     thresholds: Thresholds = Field(default_factory=Thresholds)
     analyze: AnalyzeConfig = Field(default_factory=AnalyzeConfig)
+    warehouse: WarehouseConfig = Field(default_factory=WarehouseConfig)
 
     def work_dir(self) -> Path:
         if not self.model or not self.explore:

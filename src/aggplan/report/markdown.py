@@ -41,6 +41,32 @@ def render_markdown(plan: Plan) -> str:
     if plan.row_cap_wide:
         out.append(f"| Wide-table row cap | {plan.row_cap_wide:,} |")
     out.append(f"| Recommended tables | {len(plan.aggregate_tables)} |\n")
+    wh = plan.warehouse or {}
+    if wh.get("supported"):
+        pf = wh.get("partition_field") or {}
+        gb = (wh.get("total_logical_bytes") or 0) / 1024**3
+        out.append("## Warehouse partitioning (base table)\n")
+        out.append("| Property | Value |\n|---|---|")
+        out.append(
+            f"| Partitioned by | `{wh.get('partition_by') or '—'}` "
+            f"({wh.get('partition_granularity') or '—'}) |"
+        )
+        out.append(
+            f"| Mapped LookML field | `{pf.get('group') or pf.get('field') or 'not exposed'}` |"
+        )
+        out.append(
+            f"| Clustered by | {', '.join(f'`{c}`' for c in wh.get('cluster_columns') or []) or '—'} |"
+        )
+        out.append(f"| require_partition_filter | {wh.get('require_partition_filter')} |")
+        out.append(
+            f"| Partitions | {wh.get('partitions') or '—'} "
+            f"({wh.get('first_partition') or '?'} → {wh.get('last_partition') or '?'}) |"
+        )
+        out.append(f"| Rows / size | {wh.get('total_rows') or 0:,} / {gb:,.1f} GB |\n")
+        if wh.get("note"):
+            out.append(f"> {wh['note']}\n")
+    elif wh.get("note"):
+        out.append(f"> Warehouse metadata: {wh['note']}\n")
     if plan.wide_exclusions:
         out.append(
             "> **Trimmed from wide tables** (too high-cardinality for the row cap): "
@@ -87,6 +113,19 @@ def render_markdown(plan: Plan) -> str:
                 + "\n".join(f'{k}: "{v}"' for k, v in t.filters.items())
                 + "\n```"
             )
+        m = t.materialization
+        if m.increment_key or m.partition_keys or m.cluster_keys:
+            lines = []
+            if m.increment_key:
+                lines.append(f'increment_key: "{m.increment_key}"')
+                lines.append(f"increment_offset: {m.increment_offset}")
+            if m.partition_keys:
+                lines.append(
+                    "partition_keys: [" + ", ".join(f'"{k}"' for k in m.partition_keys) + "]"
+                )
+            if m.cluster_keys:
+                lines.append("cluster_keys: [" + ", ".join(f'"{k}"' for k in m.cluster_keys) + "]")
+            out.append("**Suggested materialization**\n```\n" + "\n".join(lines) + "\n```")
         if t.notes:
             out.append("**Developer notes**\n" + "\n".join(f"- {n}" for n in t.notes))
         if t.example_query_ids:

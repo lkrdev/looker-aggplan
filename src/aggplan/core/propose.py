@@ -22,6 +22,7 @@ from aggplan.models import (
     ApproxOpportunity,
     Coverage,
     ExcludedGroup,
+    Materialization,
     Plan,
     Summary,
     UncoveredShape,
@@ -424,7 +425,11 @@ def build_plan(
     est_rows: dict[str, int] | None = None,
     base_rows: int | None = None,
     wide_exclusions: dict[str, list[str]] | None = None,
+    warehouse: dict | None = None,
+    sampled: set[str] | None = None,
 ) -> Plan:
+    warehouse = warehouse or {}
+    sampled = sampled or set()
     cards = dict(cards or {})
     est_rows = est_rows or {}
     if base_rows:
@@ -451,6 +456,12 @@ def build_plan(
     chosen, unit_cov = select_tables(wide + scoped, shapes, meta, cfg, use_runtime, total_weight)
 
     shapes_by_id = {s.shape_id: s for s in shapes}
+    # How heavily each field is filtered on (DB runtime or runs) -> cluster_keys order.
+    filter_weight: dict[str, float] = defaultdict(float)
+    for s in shapes:
+        for v in s.variants:
+            for f in v.filters:
+                filter_weight[f] += v.runtime_db if use_runtime else v.runs_db
     used: set[str] = set()
     tables: list[AggTable] = []
     covered_units: set = set()
@@ -489,10 +500,16 @@ def build_plan(
                 )
             )
         )
-        src = "estimate" if n_est is not None else ("probe" if est is not None else "unknown")
+        key = spec_key(sorted(t.dims), t.filters)
+        src = (
+            ("sampled" if key in sampled else "estimate")
+            if n_est is not None
+            else ("probe" if est is not None else "unknown")
+        )
         if not t.dims:
             est, src = 1, "estimate"
         notes = _notes(t, shapes_by_id, meta, timezones, cards)
+        mat = _materialization(t, est, meta, cfg, warehouse, filter_weight, notes)
         if est is None:
             notes.append("Size unknown: run `aggplan estimate` to get a real row count.")
         elif t.kind == "wide" and est > cap:
@@ -526,6 +543,7 @@ def build_plan(
                 est_rows=est,
                 est_rows_source=src,
                 reduction_factor=rf,
+                materialization=mat,
                 notes=notes,
                 example_query_ids=examples[:5],
             )
@@ -560,6 +578,7 @@ def build_plan(
         required_fields=required,
         base_rows=base_rows,
         row_cap_wide=cap,
+        warehouse=_warehouse_summary(warehouse),
         wide_exclusions={k: sorted(v) for k, v in (wide_exclusions or {}).items()},
         pending_size_checks=[
             dims for _, dims in sorted(pending.values(), key=lambda wd: (-wd[0], wd[1]))
@@ -575,6 +594,81 @@ def build_plan(
         uncovered_top_shapes=_uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min),
         excluded=_excluded_groups(excluded),
     )
+
+
+def _partition_dim(t: TableSpec, meta: ExploreMeta, pf: dict) -> str | None:
+    fields, group = set(pf.get("fields") or []), pf.get("group")
+    for d in sorted(t.dims):
+        ti = meta.time_info(d)
+        if d in fields or (group and ti and ti[0] == group):
+            return d
+    return None
+
+
+def _partition_filtered(t: TableSpec, meta: ExploreMeta, pf: dict) -> bool:
+    fields, group = set(pf.get("fields") or []), pf.get("group")
+    for f in t.filters:
+        ti = meta.time_info(f)
+        if f in fields or (group and ti and ti[0] == group):
+            return True
+    return False
+
+
+def _materialization(t, est, meta, cfg: Config, wh: dict, filter_weight, notes) -> Materialization:
+    """Suggested materialization (BigQuery partition metadata required)."""
+    mat = Materialization()
+    if not wh.get("supported"):
+        return mat
+    pf = wh.get("partition_field") or {}
+    if wh.get("require_partition_filter") and not _partition_filtered(t, meta, pf):
+        notes.append(
+            "BLOCKER: the base table requires a partition filter, but this table's build "
+            "query has none, so the PDT build will fail. Options: bake a partition filter "
+            "that matching queries also carry (e.g. the explore's always_filter value; the "
+            "table then only serves those queries), relax require_partition_filter on the "
+            "base table, or validate an incremental build on a dev branch."
+        )
+    if not pf:
+        return mat
+    part = _partition_dim(t, meta, pf)
+    if part is None:
+        return mat
+    mat.increment_key = part
+    mat.increment_offset = cfg.warehouse.increment_offset
+    if est is not None and est >= cfg.warehouse.partition_min_rows:
+        mat.partition_keys = [part]
+        others = [d for d in t.dims if d != part and not meta.time_info(d)]
+        mat.cluster_keys = sorted(others, key=lambda d: (-filter_weight.get(d, 0.0), d))[:4]
+    else:
+        size = f"{est:,} rows" if est is not None else "size unknown"
+        notes.append(
+            f"Small table ({size}): no partition_keys/cluster_keys needed; increment_key "
+            f"{part} still lets Looker rebuild only recent data."
+        )
+    return mat
+
+
+def _warehouse_summary(wh: dict) -> dict:
+    if not wh:
+        return {}
+    # Deliberately excludes the fully qualified table name (project/dataset) so plans
+    # can be shared; it stays in the local warehouse_meta.json artifact.
+    keys = (
+        "supported",
+        "partition_column",
+        "partition_by",
+        "partition_granularity",
+        "partition_field",
+        "cluster_columns",
+        "require_partition_filter",
+        "partitions",
+        "first_partition",
+        "last_partition",
+        "total_rows",
+        "total_logical_bytes",
+        "note",
+    )
+    return {k: wh.get(k) for k in keys if wh.get(k) is not None}
 
 
 def _approx(shapes, covered_units, meta: ExploreMeta, use_runtime) -> list[ApproxOpportunity]:

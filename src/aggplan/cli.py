@@ -13,6 +13,7 @@ import typer
 
 from aggplan import __version__, pipeline
 from aggplan.config import Config, load_config
+from aggplan.core.estimate import SizingBudgetExceeded
 from aggplan.looker.cli import LookerCli, LookerCliError
 from aggplan.models import Plan
 
@@ -33,11 +34,43 @@ ProfileOpt = Annotated[str | None, typer.Option("--profile", help="looker-cli pr
 PortOpt = Annotated[str | None, typer.Option("--port", help="Looker API port (e.g. 443)")]
 OutOpt = Annotated[str | None, typer.Option("--out-dir", help="Artifacts root")]
 JsonOpt = Annotated[bool, typer.Option("--json", help="Machine-readable JSON on stdout")]
+ScanOpt = Annotated[
+    float | None,
+    typer.Option(help="Max GB that sizing queries may scan (priced by dry run first)"),
+]
+WindowOpt = Annotated[
+    int | None,
+    typer.Option(help="Size on only the latest N days of partitions; scale date-grain counts"),
+]
+PriceOpt = Annotated[
+    bool,
+    typer.Option(
+        "--price-only",
+        help="Price the sizing queries by dry run and exit without running them",
+    ),
+]
+NoWhOpt = Annotated[
+    bool,
+    typer.Option(
+        "--no-warehouse-metadata",
+        help="Skip BigQuery partition/cluster metadata (INFORMATION_SCHEMA via SQL Runner)",
+    ),
+]
 FileOpt = Annotated[str | None, typer.Option("--from-file", help="Use a local file instead")]
 
 
 def _log(msg: str) -> None:
     print(msg, file=sys.stderr)
+
+
+def _wh(cfg: Config, max_scan_gb=None, window=None, no_wh=False) -> Config:
+    if max_scan_gb is not None:
+        cfg.warehouse.max_scan_gb = max_scan_gb
+    if window is not None:
+        cfg.warehouse.sizing_window_days = window
+    if no_wh:
+        cfg.warehouse.metadata = False
+    return cfg
 
 
 def _cfg(config, model, explore, profile, port, out_dir, **overrides) -> Config:
@@ -97,6 +130,14 @@ def _guard(as_json: bool, fn, *a, **kw):
             "not_found": "Check --model/--explore names and model set access.",
         }.get(e.kind, "Re-run with LOG detail: see stderr above.")
         _fail(as_json, code, str(e), fix)
+    except SizingBudgetExceeded as e:
+        _fail(
+            as_json,
+            EXIT_CONFIG,
+            str(e),
+            "Raise the budget (--max-scan-gb), size on a recent window "
+            "(--sizing-window-days N), or lower --max-queries. Progress so far is saved.",
+        )
     except (ValueError, FileNotFoundError) as e:
         _fail(as_json, EXIT_CONFIG, str(e))
 
@@ -179,13 +220,28 @@ def enrich(
             "GROUP BY SQL via SQL Runner; runs warehouse queries)"
         ),
     ] = False,
+    no_warehouse_metadata: NoWhOpt = False,
+    max_scan_gb: ScanOpt = None,
+    sizing_window_days: WindowOpt = None,
+    price_only: PriceOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
-    """Fetch explore metadata (lookml_model_explore) and optionally probe cardinality."""
+    """Fetch explore metadata (lookml_model_explore), BigQuery partition metadata, and
+    optionally probe cardinality."""
     cfg = _cfg(config, model, explore, profile, port, out_dir)
+    _wh(cfg, max_scan_gb, sizing_window_days, no_warehouse_metadata)
     _guard(as_json, cfg.work_dir)
     client = None if (from_file and not probe_cardinality) else _client(cfg)
-    info = _guard(as_json, pipeline.enrich, cfg, client, from_file, probe_cardinality, _log)
+    info = _guard(
+        as_json,
+        pipeline.enrich,
+        cfg,
+        client,
+        from_file,
+        probe_cardinality,
+        _log,
+        price_only=price_only,
+    )
     _emit(as_json, {"ok": True, **info})
 
 
@@ -270,11 +326,15 @@ def estimate(
     max_queries: Annotated[
         int, typer.Option(help="Warehouse COUNT query budget (sizing, trim and grow)")
     ] = 60,
+    max_scan_gb: ScanOpt = None,
+    sizing_window_days: WindowOpt = None,
+    price_only: PriceOpt = False,
     yes: Annotated[bool, typer.Option("--yes", help="Confirm running DB queries")] = False,
     as_json: JsonOpt = False,
 ) -> None:
-    """Real row counts per table via SQL Runner (runs warehouse queries), then re-propose."""
-    if not yes:
+    """Real row counts per table via SQL Runner (runs warehouse queries), then re-propose.
+    Each batch is priced by dry run first and stops if it would exceed --max-scan-gb."""
+    if not yes and not price_only:
         _fail(
             as_json,
             EXIT_CONFIG,
@@ -282,6 +342,7 @@ def estimate(
             "Re-run with --yes once the user has agreed.",
         )
     cfg = _cfg(config, model, explore, profile, port, out_dir)
+    _wh(cfg, max_scan_gb, sizing_window_days)
     info = _guard(
         as_json,
         pipeline.estimate,
@@ -290,7 +351,16 @@ def estimate(
         max_candidates,
         _log,
         max_queries=max_queries,
+        price_only=price_only,
     )
+    if info.get("price_only"):
+        _emit(
+            as_json,
+            {"ok": True, **info},
+            f"Would run {info['queries']} warehouse queries, ~{info['planned_gb']} GB "
+            f"(dry run; {info['note']}).",
+        )
+        return
     plan = _guard(as_json, pipeline.propose, cfg)
     _emit(as_json, {"ok": True, **info, **_plan_summary(plan, cfg)}, _plan_human(plan))
 
@@ -327,6 +397,7 @@ def run(
     min_runs_scoped: Annotated[int | None, typer.Option()] = None,
     max_tables: Annotated[int | None, typer.Option()] = None,
     target_coverage: Annotated[float | None, typer.Option()] = None,
+    no_warehouse_metadata: NoWhOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
     """ingest -> enrich -> analyze -> propose -> report (cached ingest/enrich unless --refresh)."""
@@ -342,6 +413,7 @@ def run(
             min_runs_scoped=min_runs_scoped, max_tables=max_tables, target_coverage=target_coverage
         ),
     )
+    _wh(cfg, no_wh=no_warehouse_metadata)
     work = _guard(as_json, cfg.work_dir)
     art = pipeline.Artifacts(work)
     need_api = (not history_file and (refresh or not art.queries.exists())) or (

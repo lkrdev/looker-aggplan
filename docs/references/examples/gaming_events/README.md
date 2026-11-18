@@ -44,6 +44,22 @@ aggplan estimate --profile <profile> --port 443 -m gaming -e events --yes
   dimension or only a categorical one. About 65 of its 108 runs are single-number KPI tiles.
 - **`max_tables` (10) was the binding limit.** The report lists the next uncovered patterns.
 
+## Partition awareness (BigQuery)
+
+The bundled files include the **Warehouse partitioning** section and a **Suggested
+materialization** block per table:
+
+- **Partitioning:** the base table is partitioned by `DATE(event)` (daily, 273 partitions),
+  clustered by `user_id`, `event_name`, with `require_partition_filter = false`. The base
+  row count came from `INFORMATION_SCHEMA`, so no COUNT query was needed.
+- **Pricing:** `--price-only` priced the probe at 11 queries / 586.25 GB (56.58 GB with
+  `--sizing-window-days 30`, about 10× less), and the first estimate batch at 7 queries /
+  261.35 GB. The full estimate run scanned about 282 GB. Both are under the default 1000 GB
+  `--max-scan-gb`.
+- **Materialization:** the wide table and two scoped tables got
+  `increment_key: events.event_date`. All tables are small, so no `partition_keys` /
+  `cluster_keys` were suggested.
+
 ## Files
 
 | File | What it is | How to read it |

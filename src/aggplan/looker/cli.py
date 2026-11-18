@@ -23,6 +23,7 @@ class LookerClient(Protocol):
     def session(self) -> dict: ...
     def explore(self, model: str, explore: str) -> dict: ...
     def lookml_model(self, model: str) -> dict: ...
+    def cost_estimate(self, connection: str, sql: str) -> dict: ...
     def run_inline(self, body: dict, fmt: str = "json", out_path: Path | None = None) -> str: ...
     def run_sql(self, sql: str, model: str, fmt: str = "json") -> str: ...
 
@@ -115,6 +116,18 @@ class LookerCli:
             body_path = fh.name
         try:
             return self._run(["api", "query", "run_inline_query", fmt, body_path], out_path)
+        finally:
+            Path(body_path).unlink(missing_ok=True)
+
+    def cost_estimate(self, connection: str, sql: str) -> dict:
+        """Dry-run price of a SQL statement (BigQuery: bytes processed). No data scanned."""
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"sql": sql}, fh)
+            body_path = fh.name
+        try:
+            return self._json(
+                ["api", "metadata", "connection_cost_estimate", connection, body_path]
+            )
         finally:
             Path(body_path).unlink(missing_ok=True)
 

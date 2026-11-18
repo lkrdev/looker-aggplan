@@ -2,7 +2,7 @@
   "schema_version": 1,
   "model": "gaming",
   "explore": "events",
-  "generated_at": "2026-11-18T16:51:52+00:00",
+  "generated_at": "2026-11-18T18:04:12+00:00",
   "window_days": 90,
   "dialect": "bigquery_standard_sql",
   "query_timezones": [
@@ -15,6 +15,38 @@
   "base_rows": 3654795534,
   "row_cap_wide": 5000000,
   "wide_exclusions": {},
+  "warehouse": {
+    "supported": true,
+    "partition_column": "event",
+    "partition_by": "DATE(event)",
+    "partition_granularity": "day",
+    "partition_field": {
+      "group": "events.event",
+      "field": "events.event_date",
+      "fields": [
+        "events.event_date",
+        "events.event_day_of_month",
+        "events.event_minute",
+        "events.event_month",
+        "events.event_month_name",
+        "events.event_quarter",
+        "events.event_raw",
+        "events.event_time",
+        "events.event_week",
+        "events.event_year"
+      ]
+    },
+    "cluster_columns": [
+      "user_id",
+      "event_name"
+    ],
+    "require_partition_filter": false,
+    "partitions": 273,
+    "first_partition": "20220603",
+    "last_partition": "20230302",
+    "total_rows": 3654795534,
+    "total_logical_bytes": 1043508691759
+  },
   "pending_size_checks": [],
   "thresholds": {
     "min_runs_any": 5,
@@ -86,12 +118,19 @@
       "est_rows": 5130,
       "est_rows_source": "estimate",
       "reduction_factor": 712435.8,
+      "materialization": {
+        "increment_key": "events.event_date",
+        "increment_offset": 3,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
         "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
         "Includes fields required by always_filter/conditionally_filter/access filters: events.event_date",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA"
+        "Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA",
+        "Small table (5,130 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1242",
@@ -135,11 +174,18 @@
       "est_rows": 59,
       "est_rows_source": "estimate",
       "reduction_factor": 61945687.0,
+      "materialization": {
+        "increment_key": "events.event_date",
+        "increment_offset": 3,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
         "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1255",
@@ -184,12 +230,19 @@
       "est_rows": 59,
       "est_rows_source": "estimate",
       "reduction_factor": 61945687.0,
+      "materialization": {
+        "increment_key": "events.event_date",
+        "increment_offset": 3,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
         "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user",
+        "Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1236",
@@ -235,6 +288,12 @@
       "est_rows": 124,
       "est_rows_source": "estimate",
       "reduction_factor": 29474157.5,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
@@ -276,6 +335,12 @@
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
@@ -323,6 +388,12 @@
       "est_rows": 31,
       "est_rows_source": "estimate",
       "reduction_factor": 117896630.1,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
@@ -365,6 +436,12 @@
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
@@ -412,6 +489,12 @@
       "est_rows": 271,
       "est_rows_source": "estimate",
       "reduction_factor": 13486330.4,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
         "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
@@ -456,6 +539,12 @@
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
@@ -499,11 +588,18 @@
       "est_rows": 118,
       "est_rows_source": "estimate",
       "reduction_factor": 30972843.5,
+      "materialization": {
+        "increment_key": "events.event_date",
+        "increment_offset": 3,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
       "notes": [
         "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
         "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
         "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Small table (118 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1245"

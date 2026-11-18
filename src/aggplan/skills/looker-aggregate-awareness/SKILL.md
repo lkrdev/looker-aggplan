@@ -53,26 +53,52 @@ Run each step. Always pass `--json` and parse stdout. Progress logs go to stderr
 
    Explain the wide vs. scoped distinction in one sentence each (see
    [rules](references/aggregate-awareness-rules.md)).
-5. **Iterate.** Offer threshold changes and re-run only propose and report. This
-   is fast and runs no Looker calls:
+5. **Iterate.** Offer threshold changes and re-run only propose (it rewrites the
+   `.json`, `.md` and `.csv`). This is fast and runs no Looker calls:
    ```bash
-   aggplan propose -m M -e E --max-tables 6 --min-runs-scoped 20 --json && aggplan report -m M -e E --json
+   aggplan propose -m M -e E --max-tables 6 --min-runs-scoped 20 --json
    ```
-6. **Optionally size the tables.** First ask: "This runs COUNT(*) queries on your
-   warehouse through SQL Runner. OK?" Only after the user says yes:
-   ```bash
-   aggplan estimate --profile <p> -m M -e E --yes --json
-   ```
-   `aggplan enrich --probe-cardinality` (also runs warehouse queries) feeds
-   per-dimension cardinalities into wide-table packing. It needs the same consent.
+6. **Optionally size the tables.** These commands run COUNT(*) queries on the user's
+   warehouse, so price them first and get explicit consent with the exact cost.
+   - **Price first.** `--price-only` generates and dry-run prices the sizing SQL and
+     exits without running any sizing query (no `--yes` needed):
+     ```bash
+     aggplan enrich   --profile <p> -m M -e E --probe-cardinality --price-only --json
+     aggplan estimate --profile <p> -m M -e E --price-only --json
+     ```
+     Read `queries` and `planned_gb` (and `unpriced_queries`). For `estimate`, this is
+     the first batch only; its `note` says trim and grow checks may add up to
+     `--max-queries` more queries.
+   - **If the price is large** (for example hundreds of GB), suggest
+     `--sizing-window-days 30` and re-price. On the example explore, the probe dropped
+     from 586 GB to 57 GB (about 10×). `estimate` then samples only tables containing the
+     partition date (marked `sampled`, scaled up) and counts others in full. The probe
+     windows every query, so its plain-dimension cardinalities become lower bounds.
+   - **Ask** with the exact figure, for example: "Sizing will run 11 COUNT(*) queries on
+     your warehouse through SQL Runner, scanning about 586 GB (dry-run estimate). With
+     `--sizing-window-days 30` it's about 57 GB. Which should I run?" Set `--max-scan-gb`
+     slightly above the agreed figure. Only after the user says yes:
+     ```bash
+     aggplan enrich   --profile <p> -m M -e E --probe-cardinality --max-scan-gb <X> [--sizing-window-days 30] --json
+     aggplan estimate --profile <p> -m M -e E --yes --max-scan-gb <X> [--sizing-window-days 30] --json
+     ```
+   - **Afterwards**, report `scan_gb` (GB actually scanned) and any `unpriced_queries`.
+   - If the command exits 2 with "sizing would scan … over the … GB budget", nothing in
+     that batch ran and progress is saved. Show the user the GB figure and ask before
+     raising `--max-scan-gb` or adding `--sizing-window-days`.
+   - `--probe-cardinality` feeds per-dimension cardinalities into wide-table packing.
 7. **Hand off.** Point the user to `agg_plan.md` (for the developer),
-   `agg_plan.json` (machine-readable) and `agg_plan.csv` (tickets and sheets).
+   `agg_plan.json` (machine-readable) and `agg_plan.csv` (tickets and sheets). Call out
+   any `BLOCKER:` notes (for example, the base table has `require_partition_filter`)
+   and the suggested `materialization` (`increment_key`, `partition_keys`,
+   `cluster_keys`).
 
 ## Guardrails
 
 - Use only `looker-cli` (directly or through `aggplan`) for Looker access.
 - Never print or log client secrets or tokens.
-- Never run `estimate` or `--probe-cardinality` without explicit consent.
+- Never run `estimate` or `--probe-cardinality` without explicit consent. Never raise
+  `--max-scan-gb` or set it to `0` (unlimited) without consent either.
 - Don't invent field names. Every field in the plan comes from the explore metadata.
 - Without `aggplan`, use the manual flow in the
   [looker-cli cookbook](references/looker-cli-cookbook.md), then
