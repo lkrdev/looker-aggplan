@@ -70,7 +70,9 @@ flowchart LR
 - Looker API permissions:
   - `see_system_activity`, for `ingest`.
   - Access to the model, for `enrich`.
-  - `use_sql_runner`, only for `estimate` and `--probe-cardinality`.
+  - `use_sql_runner`, for `estimate` and `--probe-cardinality`, and on BigQuery also for
+    `enrich`/`run`, which read the base table's partition metadata with 3 small
+    `INFORMATION_SCHEMA` queries through SQL Runner (skip with `--no-warehouse-metadata`).
 
 ## Where do queries go?
 

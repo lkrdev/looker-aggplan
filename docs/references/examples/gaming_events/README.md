@@ -13,6 +13,13 @@ totalling 106,084 s of DB runtime: about 185 s per DB query, from slow dashboard
 The base table has **3,654,795,534 rows**. The 10x reduction rule would allow
 365 million rows, so the binding wide-table cap is `max_rows_wide` = **5,000,000**.
 
+> [!NOTE]
+> This run predates timezone-correct, strict coverage. Its `agg_plan.*` files use the
+> older, optimistic matching (no per-table `timezone`, `match_confidence` or
+> `superset_coverage`) and the old combined timezone note. Re-run aggplan to get the
+> strict numbers; with queries in 2 timezones and the `drill_by` parameter on most
+> tiles, expect lower strict coverage than shown here.
+
 **Result:** 10 tables (1 wide + 9 scoped) cover **53.0% of DB runs** and **57.8% of DB
 runtime**. Every table has between 1 and 5,130 rows.
 

@@ -7,7 +7,7 @@
 | 403 on System Activity | The API user needs `see_system_activity`. As a fallback, export history from the UI and run with `--history-file` |
 | 404 on the explore | Check the model and explore names (`looker-cli P model ls`) and the user's model set access |
 | 403 on estimate or probe | Needs `use_sql_runner` on the model's connection |
-| Exit code 5: no eligible shapes | The window is too small or thresholds too high. Use `--days 180`, or set `thresholds.min_runs_any: 1` for demo instances. Check `excluded` reasons |
+| Exit code 5: no eligible shapes | The window is too small or thresholds too high. Use `--days 180`, or set `thresholds.min_runs_any: 1` for demo instances. Check the `excluded` reasons and `nearest_misses` in the error JSON or `agg_plan.md` |
 | `ingest_meta.json` lists `truncated_chunks` | A chunk hit `chunk_row_limit`. Lower `--chunk-days` (for example 1) and re-run with `--refresh` |
 | Ingest is slow | Raise `ingest.concurrency` (default 4) if Looker and the warehouse can take more concurrent System Activity queries. Lower it if you see 429s or timeouts |
 | Very large explores (many shapes) | `thresholds.top_shapes` caps the shapes planned (default 5000). Raise `min_runs_any` |

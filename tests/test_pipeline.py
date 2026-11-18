@@ -52,9 +52,14 @@ def test_every_claimed_unit_satisfies_predicate(tmp_path):
             set(t.measures),
             dict(t.filters),
             set(plan.required_fields) & set(t.dimensions),
+            timezone=t.timezone or "",
         )
         n = sum(1 for s in shapes for v in s.variants if covers(spec, s, v, meta))
         assert n == t.coverage.variants
+        n_sup = sum(
+            1 for s in shapes for v in s.variants if covers(spec, s, v, meta, mode="superset")
+        )
+        assert n_sup == t.superset_coverage.variants >= n
 
 
 def test_deterministic(tmp_path):

@@ -14,12 +14,29 @@ def _list(items: list[str]) -> str:
     return "<br>".join(f"`{i}`" for i in items) if items else "—"
 
 
+def _tz_cell(t) -> str:
+    # null = leave `timezone` unset (connection default, or no time fields).
+    return f"`{t.timezone}`" if t.timezone else "unset"
+
+
+def _conf(t) -> str:
+    if t.match_confidence == "high":
+        return "high"
+    return "needs dev check (" + ", ".join(t.confidence_reasons) + ")"
+
+
 def render_markdown(plan: Plan) -> str:
     s = plan.summary
     out: list[str] = []
     out.append(f"# Aggregate awareness plan: `{plan.model}/{plan.explore}`\n")
+    if plan.window_days is not None:
+        window = f"window {plan.window_days} days"
+        if plan.window_start and plan.window_end:
+            window += f" ({plan.window_start} → {plan.window_end}, end exclusive)"
+    else:
+        window = "window: from history file"
     out.append(
-        f"Generated {plan.generated_at} · window {plan.window_days} days · dialect "
+        f"Generated {plan.generated_at} · {window} · dialect "
         f"`{plan.dialect}` · schema v{plan.schema_version}\n"
     )
     out.append("## Summary\n")
@@ -33,14 +50,44 @@ def render_markdown(plan: Plan) -> str:
         f"{_fmt_s(s.eligible_db_runtime_s)} |"
     )
     out.append(
-        f"| **Covered by plan** | **{s.covered_db_runs:,} runs ({s.covered_db_runs_pct}%) · "
+        f"| **Covered by plan (strict)** | **{s.covered_db_runs:,} runs ({s.covered_db_runs_pct}%) · "
         f"{_fmt_s(s.covered_db_runtime_s)} ({s.covered_db_runtime_pct}%)** |"
+    )
+    out.append(
+        f"| Covered (optimistic, if dev checks pass) | {s.optimistic_covered_db_runs:,} runs "
+        f"({s.optimistic_covered_db_runs_pct}%) · {_fmt_s(s.optimistic_covered_db_runtime_s)} "
+        f"({s.optimistic_covered_db_runtime_pct}%) |"
     )
     if plan.base_rows:
         out.append(f"| Base table rows | {plan.base_rows:,} |")
     if plan.row_cap_wide:
         out.append(f"| Wide-table row cap | {plan.row_cap_wide:,} |")
     out.append(f"| Recommended tables | {len(plan.aggregate_tables)} |\n")
+    out.append(
+        "> **Strict** coverage follows Looker's documented matching rules (same timezone; "
+        "exact-match queries need identical dimensions, measures and filters) and leaves out "
+        "tables that can't work with access filters. **Optimistic** also counts exact-match "
+        "queries that use a subset of a table's measures or other values of unread "
+        "parameters, plus access-filter tables: check those in Development Mode (SQL tab).\n"
+    )
+    if plan.timezone_distribution:
+        out.append("### Query timezones (by DB runtime)\n")
+        out.append("| Timezone | Queries | DB runs | DB runtime | Share |\n|---|---|---|---|---|")
+        for z in plan.timezone_distribution:
+            label = (
+                "(connection default)"
+                if not z.timezone
+                else (
+                    "`user_timezone` (per-user)"
+                    if z.timezone == "user_timezone"
+                    else f"`{z.timezone}`"
+                )
+            )
+            out.append(
+                f"| {label} | {z.queries:,} | {z.db_runs:,} | {_fmt_s(z.db_runtime_s)} | "
+                f"{z.db_runtime_pct}% |"
+            )
+        out.append("")
     wh = plan.warehouse or {}
     if wh.get("supported"):
         pf = wh.get("partition_field") or {}
@@ -84,17 +131,18 @@ def render_markdown(plan: Plan) -> str:
 
     out.append("## Recommended aggregate tables\n")
     out.append(
-        "| # | Name | Type | Domain | Grain | Dims | Measures | Filters | Marginal DB runs "
-        "| Marginal DB runtime | Est. rows | Reduction |"
+        "| # | Name | Type | Domain | Grain | Timezone | Dims | Measures | Filters "
+        "| Marginal DB runs | Marginal DB runtime | Est. rows | Reduction | Confidence |"
     )
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for t in plan.aggregate_tables:
         out.append(
             f"| {t.priority} | `{t.name}` | {t.type} | {t.domain} | {t.time_grain or '—'} | "
-            f"{len(t.dimensions)} | {len(t.measures)} | {len(t.filters)} | "
+            f"{_tz_cell(t)} | {len(t.dimensions)} | {len(t.measures)} | {len(t.filters)} | "
             f"{t.marginal_coverage.db_runs:,} | {_fmt_s(t.marginal_coverage.db_runtime_s)} | "
             f"{f'{t.est_rows:,}' if t.est_rows is not None else 'unknown'} ({t.est_rows_source}) | "
-            f"{f'{t.reduction_factor:,.0f}x' if t.reduction_factor else '—'} |"
+            f"{f'{t.reduction_factor:,.0f}x' if t.reduction_factor else '—'} | "
+            f"{_conf(t)} |"
         )
     out.append("")
     for t in plan.aggregate_tables:
@@ -103,8 +151,10 @@ def render_markdown(plan: Plan) -> str:
             f"Covers {t.coverage.shapes} shapes / {t.coverage.variants} filter variants · "
             f"{t.coverage.db_runs:,} DB runs · {_fmt_s(t.coverage.db_runtime_s)} DB runtime "
             f"(marginal: {t.marginal_coverage.db_runs:,} runs, "
-            f"{_fmt_s(t.marginal_coverage.db_runtime_s)})\n"
+            f"{_fmt_s(t.marginal_coverage.db_runtime_s)}; optimistic: "
+            f"{t.superset_coverage.db_runs:,} runs, {_fmt_s(t.superset_coverage.db_runtime_s)})\n"
         )
+        out.append(f"Match confidence: **{_conf(t)}**\n")
         out.append("**Dimensions**\n```\n" + ("\n".join(t.dimensions) or "(none)") + "\n```")
         out.append("**Measures**\n```\n" + "\n".join(t.measures) + "\n```")
         if t.filters:
@@ -149,6 +199,24 @@ def render_markdown(plan: Plan) -> str:
             )
         out.append("")
 
+    if plan.nearest_misses:
+        out.append("## Nearest misses (below min_runs_any)\n")
+        out.append(
+            f"Shapes with fewer than {plan.thresholds.get('min_runs_any', '?')} DB runs are not "
+            "considered. Setting `min_runs_any` to the value shown would admit each one.\n"
+        )
+        out.append(
+            "| Dims | Measures | Filter fields | Class | DB runs | DB runtime | min_runs_any |"
+        )
+        out.append("|---|---|---|---|---|---|---|")
+        for n in plan.nearest_misses:
+            out.append(
+                f"| {_list(n.dimensions)} | {_list(n.measures)} | {_list(n.filter_fields)} | "
+                f"{n.measure_class} | {n.db_runs:,} | {_fmt_s(n.db_runtime_s)} | "
+                f"{n.min_runs_any_to_admit} |"
+            )
+        out.append("")
+
     if plan.excluded:
         out.append("## Excluded queries\n")
         out.append("| Reason | Queries | DB runs | DB runtime | Examples (query id) |")
@@ -166,7 +234,14 @@ def render_markdown(plan: Plan) -> str:
         f"(`explore: +{plan.explore} {{ ... }}`) using the dimensions, measures and filters above."
     )
     out.append("- [ ] Pick a `datagroup_trigger` (daily or faster for relative date filters).")
-    out.append("- [ ] Match the aggregate table timezone to user queries.")
+    out.append(
+        "- [ ] Set each table's `timezone` as listed (leave it unset where the plan says "
+        "connection default)."
+    )
+    out.append(
+        "- [ ] Validate every `needs_dev_check` table in Development Mode before counting on "
+        "its coverage."
+    )
     out.append(
         "- [ ] On a dev branch, run a few example queries and check the SQL tab for the "
         "aggregate table comment (or why it was skipped)."

@@ -29,7 +29,7 @@ human summary. Errors are printed to stderr as `ERROR: ...` with a `Fix: ...` hi
 | `2` | Config or usage error | Missing `--model`/`--explore`, unreadable file, missing artifact from an earlier stage, `estimate` without `--yes`, `skill install` target already exists, **sizing scan budget exceeded** (`--max-scan-gb`; progress so far is saved) |
 | `3` | looker-cli / Looker error | `looker-cli` not on `PATH`, auth failure, network/timeout, explore not found, a failed `doctor` check that isn't a permission error |
 | `4` | Permission denied | API user lacks `see_system_activity`, model access or `use_sql_runner` (including a `doctor` check failing on permissions) |
-| `5` | No eligible query shapes | `analyze`/`run` found nothing to recommend (lower `min_runs_any`, widen `--days`) |
+| `5` | No eligible query shapes | `analyze`/`run` found nothing to recommend (lower `min_runs_any`, widen `--days`). The error JSON lists the top `excluded` reasons and `nearest_misses`; `run` still writes `agg_plan.*` |
 
 ### Common options
 
@@ -52,12 +52,13 @@ All stage commands read and write files in a per-explore **work directory**:
 ```text
 <out_dir>/<model>__<explore>/        # default: ./aggplan_out/my_model__my_explore/
 ├── queries.parquet      # ingest:  one row per distinct query (runs, DB runs, DB runtime)
-├── ingest_meta.json     # ingest:  mode, window, chunks, truncated chunks, totals
+├── ingest_meta.json     # ingest:  mode, window_days + start/end (API), chunks, truncated chunks, totals
 ├── explore_meta.json    # enrich:  raw lookml_model_explore response
 ├── warehouse_meta.json  # enrich (BigQuery): partitioning, clustering, partition range, rows/bytes
 ├── cardinality.json     # enrich --probe-cardinality / estimate: distinct counts, base rows, bytes per query
 ├── shapes.parquet       # analyze: eligible query shapes and their filter variants
 ├── excluded.parquet     # analyze: excluded queries and the reason
+├── near_misses.json     # analyze: shapes below min_runs_any (for "Nearest misses")
 ├── domains.json         # analyze: domains, weight (runtime or runs), analyze_settings
 ├── estimates.json       # estimate: real row counts, errors, base rows, wide exclusions, bytes per query
 ├── agg_plan.json        # propose / estimate: the plan (schema: `aggplan schema`)
@@ -225,6 +226,35 @@ total_runs           = db_runs + cache_runs
 coverage % (runs)    = covered DB runs    / all DB runs    in the window × 100
 coverage % (runtime) = covered DB runtime / all DB runtime in the window × 100
 ```
+
+Coverage is **strict** by default: it follows the documented matching rules.
+
+- **Timezone.** Each query's `query.query_timezone` is part of its filter variant (empty
+  means the connection default, `user_timezone` means each user's own timezone). A table
+  with time dimensions or a baked time filter gets one `timezone` (the dominant one, by
+  DB runtime, among the queries it could serve) and only covers queries in that
+  timezone. The timezone only has to match for queries with time dimensions or time
+  filters ("Time zone factors"): time-free queries, and tables without time fields,
+  match any timezone. Time-bearing `user_timezone` queries are never covered by a
+  time-bearing table: Looker needs one table per user timezone. Uncovered shapes say
+  when a timezone (or an access filter) is the only reason they aren't served.
+- **Exact match.** Exact-match queries (count distinct, fan-out, raw-SQL numbers) need
+  the same dimensions, the same measures (queried measures plus building blocks) and the
+  same filters as the table, including the values of parameters that no selected field
+  reads (they are baked into the table's `filters`).
+- **Access filters.** On explores with `access_filter`s, exact-match tables can't carry
+  the per-user values (unless the queries already group by every access-filter field),
+  so they are flagged `access_filter` and left out of the strict total.
+
+`summary.optimistic_*` is an upper bound: it also counts exact-match queries that use a
+subset of a table's measures or other values of unread parameters, plus access-filter
+tables. Each table reports `coverage` (strict), `superset_coverage` (optimistic), and
+`match_confidence`: `high`, or `needs_dev_check` with `confidence_reasons`
+(`multi_timezone`, `ignored_parameter`, `exact_measure_subset`, `access_filter`).
+`multi_timezone` means time-bearing queries in other timezones are *not* counted for
+this table (strict coverage already excludes them); confirm the table's `timezone` and
+decide whether the other timezones deserve their own copy. Per-timezone copies are named
+with a `__tz_<zone>` suffix.
 
 Only DB runs can benefit from aggregate tables. By default `ingest` excludes runs whose
 `history.source` is `regenerator` (PDT builds), `suggest` (filter suggestions),
@@ -398,7 +428,8 @@ aggplan propose [-c PATH] [-m MODEL] [-e EXPLORE] [--out-dir DIR] [--min-runs-sc
 Builds **wide** candidates (per domain, as many dimensions as fit under the dims and
 rows caps) and **scoped** candidates (one popular shape plus its filters, for
 exact-match measures and high-traffic patterns). It then greedily selects tables by
-marginal covered weight until `max_tables` or `target_coverage` is reached. Writes
+marginal **strict** covered weight until `max_tables` or `target_coverage` is reached
+(tables left out of the strict total, `access_filter`, rank after the others). Writes
 `agg_plan.json`, `agg_plan.md` and `agg_plan.csv`.
 
 - **Scoped qualification:** a filter variant qualifies when its DB runs are at least
@@ -406,7 +437,15 @@ marginal covered weight until `max_tables` or `target_coverage` is reached. Writ
   is at least `min_scoped_runtime_pct` % of total DB runtime. The runtime rule lets rare
   but slow queries (for example count-distinct KPI tiles) qualify.
 - **Required fields** (`always_filter`, `conditionally_filter`, access filters) are added
-  as dimensions in wide tables. In exact-match scoped tables they are baked in as filters.
+  as dimensions in wide and rollup scoped tables. Exact-match scoped tables mirror the
+  query instead: `always_filter`/`conditionally_filter` values arrive in the query's own
+  filters, so they are baked in as filters. Access filters can't be handled that way,
+  because their values are per user: on explores with access filters, exact-match tables
+  are marked `needs_dev_check` (`access_filter`) and excluded from strict coverage.
+- **Timezones:** a time-bearing table gets the dominant timezone of the queries it could
+  serve. A copy for another timezone is added as a candidate when that timezone's
+  queries alone pass the scoped qualification; it is selected only if its marginal gain
+  wins within `max_tables`.
 - **Naming:** wide tables are named `{explore}__{domain}__{grain}__wide`. Scoped tables
   are named after their main measure: `{explore}__{domain}__{grain}__scoped_{measure}`.
   `{domain}` is omitted when it equals the explore, `{grain}` is `none` without a time
@@ -520,7 +559,9 @@ aggplan run [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-di
 
 Runs `ingest → enrich → analyze → propose → report`. If `queries.parquet` /
 `explore_meta.json` already exist, they are reused unless you pass `--refresh` or the
-matching file option. `run` never probes cardinality and never runs `estimate`.
+matching file option. If the cached history came from the API with a different window
+than `--days` (or `ingest.days`), `run` re-fetches it automatically and says so on
+stderr. `run` never probes cardinality and never runs `estimate`.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
@@ -539,7 +580,9 @@ Plus [common options](#common-options). Chunk size and other ingest settings com
 **Looker calls:** those of `ingest` + `enrich` (without probe, but with the 3
 BigQuery metadata queries) when not cached; otherwise none. **Writes:** all artifacts
 except `cardinality.json` and `estimates.json`.
-**Exit:** `5` if no eligible shapes.
+**Exit:** `5` if no eligible shapes. `agg_plan.json`/`.md`/`.csv` are still written,
+with the summary, the excluded reasons and a **Nearest misses** list (the largest
+shapes below `min_runs_any`, with the `min_runs_any` value that would admit each).
 
 ```bash
 aggplan run --profile <profile> --port 443 -m my_model -e my_explore --days 90

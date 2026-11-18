@@ -43,7 +43,12 @@ A table covers one filter variant of a query shape when all of these hold:
 ## Developer notes the report adds automatically
 
 - A relative date filter means the table needs a datagroup that rebuilds at least daily.
-- Time dimensions mean the table's timezone must match user queries. When queries
-  use several timezones, the report flags it.
+- Time dimensions or a baked time filter mean the table's `timezone` must match the
+  queries. Each such table gets exactly one timezone (the dominant one by DB runtime),
+  and the note says how many runs use other timezones and are not covered.
+  `user_timezone` queries need one table per user timezone (docs, "Time zone factors").
+- Exact-match tables bake in the values of parameters the queries passed but no field
+  reads, and are flagged `needs_dev_check` (`ignored_parameter`). On explores with
+  access filters they are flagged `access_filter` and left out of strict coverage.
 - Fields from `always_filter`, `conditionally_filter` and access filters are added to every table.
 - Exact-match and fan-out caveats.

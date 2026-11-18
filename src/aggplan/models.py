@@ -35,10 +35,30 @@ class AggTable(BaseModel):
     measures: list[str]
     filters: dict[str, str] = Field(default_factory=dict)
     time_grain: str | None = None
-    coverage: Coverage = Field(default_factory=Coverage)
+    timezone: str | None = Field(
+        default=None,
+        description="Query timezone to set on the aggregate table (null = leave unset: the "
+        "connection default, or the table has no time fields and any timezone matches).",
+    )
+    coverage: Coverage = Field(
+        default_factory=Coverage,
+        description="Strict coverage: queries this table matches under the documented rules "
+        "(same timezone; exact-match queries need identical dimensions, measures and filters).",
+    )
     marginal_coverage: Coverage = Field(
         default_factory=Coverage,
-        description="Coverage not already provided by higher-priority tables.",
+        description="Strict coverage not already provided by higher-priority tables (0 when "
+        "the table is excluded from the strict total, e.g. reason access_filter).",
+    )
+    superset_coverage: Coverage = Field(
+        default_factory=Coverage,
+        description="Optimistic coverage: also exact-match queries using a subset of the "
+        "table's measures or other values of parameters no selected field reads.",
+    )
+    match_confidence: Literal["high", "needs_dev_check"] = "high"
+    confidence_reasons: list[str] = Field(
+        default_factory=list,
+        description="multi_timezone, ignored_parameter, exact_measure_subset, access_filter.",
     )
     est_rows: int | None = None
     est_rows_source: Literal["estimate", "sampled", "probe", "unknown"] = "unknown"
@@ -62,6 +82,29 @@ class Summary(BaseModel):
     covered_db_runtime_s: float = 0.0
     covered_db_runs_pct: float = 0.0
     covered_db_runtime_pct: float = 0.0
+    optimistic_covered_db_runs: int = 0
+    optimistic_covered_db_runtime_s: float = 0.0
+    optimistic_covered_db_runs_pct: float = 0.0
+    optimistic_covered_db_runtime_pct: float = 0.0
+
+
+class TimezoneShare(BaseModel):
+    timezone: str = Field(description='"" = connection default; "user_timezone" = per-user.')
+    queries: int = 0
+    db_runs: int = 0
+    db_runtime_s: float = 0.0
+    db_runtime_pct: float = 0.0
+
+
+class NearMiss(BaseModel):
+    shape_id: str
+    dimensions: list[str]
+    measures: list[str]
+    filter_fields: list[str]
+    measure_class: str
+    db_runs: int
+    db_runtime_s: float
+    min_runs_any_to_admit: int
 
 
 class ApproxOpportunity(BaseModel):
@@ -96,9 +139,14 @@ class Plan(BaseModel):
     model: str
     explore: str
     generated_at: str
-    window_days: int | None = None
+    window_days: int | None = Field(
+        default=None, description="History window of the ingested data (null for file input)."
+    )
+    window_start: str | None = None
+    window_end: str | None = None
     dialect: str | None = None
     query_timezones: list[str] = Field(default_factory=list)
+    timezone_distribution: list[TimezoneShare] = Field(default_factory=list)
     required_fields: list[str] = Field(default_factory=list)
     base_rows: int | None = None
     row_cap_wide: int | None = None
@@ -118,3 +166,7 @@ class Plan(BaseModel):
     approx_opportunities: list[ApproxOpportunity] = Field(default_factory=list)
     uncovered_top_shapes: list[UncoveredShape] = Field(default_factory=list)
     excluded: list[ExcludedGroup] = Field(default_factory=list)
+    nearest_misses: list[NearMiss] = Field(
+        default_factory=list,
+        description="Top shapes below min_runs_any, with the threshold that would admit them.",
+    )

@@ -28,7 +28,7 @@ from aggplan.core.estimate import (
 )
 from aggplan.core.normalize import merge_normalized, normalize_parallel, read_table
 from aggplan.core.propose import build_plan
-from aggplan.core.shapes import Excluded, Shape, build_shapes
+from aggplan.core.shapes import Excluded, Shape, build_shapes, norm_tz
 from aggplan.core.warehouse import (
     is_bigquery,
     map_partition_field,
@@ -63,6 +63,7 @@ class Artifacts:
             "cardinality": "cardinality.json",
             "shapes": "shapes.parquet",
             "excluded": "excluded.parquet",
+            "near_misses": "near_misses.json",
             "domains": "domains.json",
             "plan": "agg_plan.json",
             "estimates": "estimates.json",
@@ -146,13 +147,19 @@ def doctor(client: LookerClient, cfg: Config) -> list[dict]:
 # ---- ingest -------------------------------------------------------------------------
 def ingest(cfg: Config, client: LookerClient | None, from_file: str | None, log: Log = _noop):
     art = Artifacts(cfg.work_dir())
-    info: dict = {"mode": "file" if from_file else "api", "window_days": cfg.ingest.days}
+    info: dict = {"mode": "file" if from_file else "api"}
     if from_file:
         df = _normalize(read_table(from_file), cfg)
         info["source"] = str(from_file)
+        # The file's own date range is unknown; don't label it with --days.
+        info["window_days"] = None
     else:
         assert client is not None
         chunks = date_chunks(cfg.ingest.days, cfg.ingest.chunk_days)
+        info["window_days"] = cfg.ingest.days
+        # Half-open [start, end): end is the day after the last day fetched.
+        info["start"] = str(chunks[0][0]) if chunks else None
+        info["end"] = str(chunks[-1][1]) if chunks else None
         tmpdir = art.work / "_chunks"
         tmpdir.mkdir(exist_ok=True)
 
@@ -200,6 +207,22 @@ def ingest(cfg: Config, client: LookerClient | None, from_file: str | None, log:
     info["totals"] = _totals(df)
     _write_json(art.ingest_meta, info)
     return info
+
+
+def cached_window_mismatch(cfg: Config) -> str | None:
+    """Why the cached history doesn't match the requested window (None if it does).
+
+    Only API ingests are checked: file input has no window to compare."""
+    art = Artifacts(cfg.work_dir())
+    if not art.queries.exists() or not art.ingest_meta.exists():
+        return None
+    info = _read_json(art.ingest_meta)
+    if info.get("mode") != "api":
+        return None
+    cached = info.get("window_days")
+    if cached != cfg.ingest.days:
+        return f"cached history covers {cached} days but {cfg.ingest.days} were requested"
+    return None
 
 
 def _normalize(raw: pd.DataFrame, cfg: Config) -> pd.DataFrame:
@@ -428,7 +451,9 @@ def analyze(cfg: Config) -> dict:
     art = Artifacts(cfg.work_dir())
     df = pd.read_parquet(art.queries)
     meta = _meta(_read_json(art.explore_meta), cfg)
-    shapes, excluded, use_rt = build_shapes(df, meta, cfg.analyze, cfg.thresholds)
+    below: list[Shape] = []
+    shapes, excluded, use_rt = build_shapes(df, meta, cfg.analyze, cfg.thresholds, below)
+    _write_json(art.near_misses, [s.to_record() for s in below])
     domains = assign_domains(shapes, meta, cfg.analyze, cfg.thresholds.max_dims_wide, use_rt)
     pd.DataFrame([s.to_record() for s in shapes]).to_parquet(art.shapes, index=False)
     pd.DataFrame(
@@ -456,6 +481,34 @@ def analyze(cfg: Config) -> dict:
         "excluded_queries": len(excluded),
         "domains": {k: v["shapes"] for k, v in domains.items()},
         "weight": "db_runtime" if use_rt else "db_runs",
+    }
+
+
+def no_shapes_details(cfg: Config, limit: int = 5) -> dict:
+    """Top exclusion reasons and nearest misses, for the exit-5 error payload."""
+    from aggplan.core.propose import _excluded_groups, _near_misses
+
+    art = Artifacts(cfg.work_dir())
+    excl = _excluded_groups(_load_excluded(art)) if art.excluded.exists() else []
+    below = (
+        [Shape.from_record(r) for r in _read_json(art.near_misses)]
+        if art.near_misses.exists()
+        else []
+    )
+    use_rt = any(s.runtime_db for s in below)
+    return {
+        "excluded": [
+            {"reason": g.reason, "queries": g.queries, "db_runs": g.db_runs} for g in excl[:limit]
+        ],
+        "nearest_misses": [
+            {
+                "dimensions": n.dimensions,
+                "measures": n.measures,
+                "db_runs": n.db_runs,
+                "min_runs_any_to_admit": n.min_runs_any_to_admit,
+            }
+            for n in _near_misses(below, use_rt, limit)
+        ],
     }
 
 
@@ -487,6 +540,12 @@ def propose(cfg: Config) -> Plan:
     wm = _read_json(art.warehouse) if art.warehouse.exists() else {}
     base_rows = est_doc.get("base_rows") or card_doc.get("base_rows") or wm.get("total_rows")
     tzs = sorted({t for t in df["timezone"].dropna().unique() if t})
+    ingest_info = _read_json(art.ingest_meta) if art.ingest_meta.exists() else {}
+    below = (
+        [Shape.from_record(r) for r in _read_json(art.near_misses)]
+        if art.near_misses.exists()
+        else []
+    )
     plan = build_plan(
         shapes,
         excluded,
@@ -502,12 +561,39 @@ def propose(cfg: Config) -> Plan:
         est_doc.get("wide_exclusions", {}),
         warehouse=wm,
         sampled=set(est_doc.get("sampled", [])),
+        tz_distribution=timezone_distribution(df),
+        window=ingest_info,
+        near_misses=below,
     )
     art.plan.write_text(plan.model_dump_json(indent=2))
     # Keep the human-readable handoff files in sync with the plan.
     art.md.write_text(render_markdown(plan))
     write_csv(plan, art.csv)
     return plan
+
+
+def timezone_distribution(df: pd.DataFrame) -> list[dict]:
+    """Queries, DB runs and DB runtime per query timezone ("" = connection default)."""
+    if not len(df):
+        return []
+    tz = df["timezone"].map(norm_tz)
+    g = (
+        df.assign(_tz=tz)
+        .groupby("_tz", sort=True)
+        .agg(queries=("query_id", "size"), db_runs=("runs_db", "sum"), rt=("runtime_db", "sum"))
+    )
+    total = float(g["rt"].sum()) or 0.0
+    out = [
+        {
+            "timezone": str(k),
+            "queries": int(r["queries"]),
+            "db_runs": int(r["db_runs"]),
+            "db_runtime_s": round(float(r["rt"]), 3),
+            "db_runtime_pct": round(100.0 * float(r["rt"]) / total, 1) if total else 0.0,
+        }
+        for k, r in g.iterrows()
+    ]
+    return sorted(out, key=lambda d: (-d["db_runtime_s"], -d["db_runs"], d["timezone"]))
 
 
 def _base_rows(

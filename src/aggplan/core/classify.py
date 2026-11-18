@@ -170,12 +170,15 @@ class ExploreMeta:
                 if name:
                     req.append(name)
                     self.default_filter_fields.append(name)
+        access: list[str] = []
         for item in raw.get("access_filters") or []:
             name = item.get("field") if isinstance(item, dict) else None
             if name:
-                req.append(name)
-        req.extend(raw.get("access_filter_fields") or [])
-        return sorted(set(req))
+                access.append(name)
+        access.extend(raw.get("access_filter_fields") or [])
+        # Per-user values: an exact-match table can't bake them in as filters.
+        self.access_filter_fields: list[str] = sorted(set(access))
+        return sorted(set(req) | set(access))
 
     # ---- queries ------------------------------------------------------------------
     def get(self, name: str) -> FieldInfo | None:

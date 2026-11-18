@@ -46,7 +46,8 @@ RULE_TEXT = {
     "rollup": f"count/sum/average/min/max (and number measures built only from them) roll up "
     f"from a finer aggregate table ({DOC_AA}).",
     "exact": f"count_distinct, *_distinct, median, percentile, list etc. only use an aggregate "
-    f"table that exactly matches the query's dimensions and filters ({DOC_AA}).",
+    f"table with the same dimensions, measures, filters (including parameter values) and "
+    f"timezone as the query ({DOC_AA}). Strict coverage requires exactly that.",
     "approx": f"count_distinct with allow_approximate_optimization: yes on an HLL dialect can roll "
     f"up ({DOC_AA}).",
     "fanout": "Measures affected by join fan-out (symmetric aggregates) are treated as exact-match.",
@@ -54,7 +55,9 @@ RULE_TEXT = {
     "(week does not roll up to month).",
     "filters": "Every filtered field must be a table dimension, or an identical filter baked "
     "into the table; every baked-in filter must be present in the query.",
-    "timezone": "query_timezone of the aggregate table must match the user queries.",
+    "timezone": "A time-bearing aggregate table (time dimensions or time filters) only serves "
+    "queries in its own timezone; per-user time zones need one table per user timezone "
+    f"({DOC_AA}, Time zone factors). Tables without time fields match any timezone.",
 }
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections import defaultdict
@@ -12,10 +13,10 @@ from datetime import UTC, datetime
 from aggplan.config import Config
 from aggplan.core import rules
 from aggplan.core.classify import ExploreMeta
-from aggplan.core.coverage import TableSpec, covers
+from aggplan.core.coverage import TableSpec, covers, query_time_bearing
 from aggplan.core.domains import slug
 from aggplan.core.estimate import spec_key
-from aggplan.core.shapes import Excluded, Shape
+from aggplan.core.shapes import USER_TIMEZONE, Excluded, Shape
 from aggplan.core.timeframes import coarsest_common_source, finer_than, spine_rank
 from aggplan.models import (
     AggTable,
@@ -23,8 +24,10 @@ from aggplan.models import (
     Coverage,
     ExcludedGroup,
     Materialization,
+    NearMiss,
     Plan,
     Summary,
+    TimezoneShare,
     UncoveredShape,
 )
 
@@ -212,31 +215,58 @@ def _scoped_ok(v, scoped_min: int, rt_min: float | None) -> bool:
     return v.runs_db >= scoped_min or (rt_min is not None and v.runtime_db >= rt_min)
 
 
+def _qualifying(s: Shape, scoped_min: int, rt_min, with_params: bool):
+    """Groups of variants with the same filters (and parameter values when
+    `with_params`) that together earn a scoped table; the timezone split is decided
+    later (`assign_timezones`)."""
+    groups: dict[str, list] = defaultdict(list)
+    for v in s.variants:
+        key = [v.filters, v.params] if with_params else v.filters
+        groups[json.dumps(key, sort_keys=True)].append(v)
+    out = []
+    for vs in groups.values():
+        total = _VariantSum(sum(v.runs_db for v in vs), sum(v.runtime_db for v in vs))
+        if _scoped_ok(total, scoped_min, rt_min):
+            out.append(vs)
+    return out
+
+
+@dataclass
+class _VariantSum:
+    runs_db: int
+    runtime_db: float
+
+
 def build_scoped(
     shapes, meta, cfg: Config, required, scoped_min: int, wide, cards, rt_min=None
 ) -> list[TableSpec]:
     out: list[TableSpec] = []
     req_dims = set(required)
     for s in shapes:
-        good = [v for v in s.variants if _scoped_ok(v, scoped_min, rt_min)]
-        if not good:
-            continue
         if s.measure_class == rules.CLASS_EXACT:
-            # Exact-match tables must mirror the query: no extra dimensions. Required
-            # (always_filter) fields are already in the query's filters, so they are
-            # baked in as filters rather than added as dimensions.
-            for v in good:
+            # Exact-match tables must mirror the query: no extra dimensions, and the
+            # values of parameters the query passed (even ones no field reads) are baked
+            # in as filters. always_filter fields are already in the query's filters.
+            # Access-filter values are per user and can't be baked in: such tables are
+            # flagged `access_filter` and left out of strict coverage.
+            for vs in _qualifying(s, scoped_min, rt_min, with_params=True):
+                v = vs[0]
                 out.append(
                     TableSpec(
                         "scoped",
                         s.domain,
                         set(s.dims),
                         set(s.measures),
-                        dict(v.filters),
+                        {**v.filters, **v.params},
                         set(),
                         [s.shape_id],
+                        timezone=v.timezone,
+                        exact=True,
                     )
                 )
+            continue
+        good = [v for vs in _qualifying(s, scoped_min, rt_min, with_params=False) for v in vs]
+        if not good:
             continue
         # Rollup shape: only needed if no wide table covers these variants.
         uncovered = [v for v in good if not any(covers(t, s, v, meta) for t in wide)]
@@ -296,6 +326,9 @@ def _name(t: TableSpec, explore: str, meta: ExploreMeta, used: set[str], shapes_
         else:
             fslug = "exact"
         parts = [explore, t.domain, grain, f"scoped_{fslug}"]
+    if t.timezone and t.time_bearing(meta):
+        # Per-timezone copies must be told apart: suffix the named timezone.
+        parts.append("tz_" + slug(t.timezone.split("/")[-1], 20))
     if slug(t.domain) == slug(explore):
         parts.pop(1)
     base = "__".join(slug(p, 60) for p in parts)
@@ -324,32 +357,121 @@ def _cov_add(c: Coverage, s, v, new_shape: bool):
     c.db_runtime_s += v.runtime_db
 
 
+def _tz_split(t: TableSpec, shapes, meta, use_runtime) -> dict[str, list[float]]:
+    """Per query timezone: [weight, db_runs, db_runtime] of the time-bearing units
+    `t` would cover if timezones didn't matter (time-free queries match any tz)."""
+    out: dict[str, list[float]] = defaultdict(lambda: [0.0, 0, 0.0])
+    for s, _, v in _units(shapes):
+        if query_time_bearing(s, v, meta) and covers(t, s, v, meta, check_tz=False):
+            acc = out[v.timezone]
+            acc[0] += v.runtime_db if use_runtime else v.runs_db
+            acc[1] += v.runs_db
+            acc[2] += v.runtime_db
+    return out
+
+
+def _spec_key(t: TableSpec, meta: ExploreMeta):
+    tz = t.timezone if t.time_bearing(meta) else None
+    return (
+        t.kind,
+        frozenset(t.dims),
+        frozenset(t.measures),
+        tuple(sorted(t.filters.items())),
+        frozenset(t.required),
+        tz,
+    )
+
+
+def assign_timezones(
+    cands: list[TableSpec], shapes, meta, use_runtime, scoped_min: int, rt_min=None
+) -> list[TableSpec]:
+    """One timezone per time-bearing table: the dominant one (by weight) among the
+    queries it could serve. A copy per other timezone is added when that timezone's
+    queries alone pass the scoped thresholds (selection then decides on marginal
+    gain). `user_timezone` (per-user time zones) never gets a table: Looker needs
+    one per actual user timezone. Identical candidates are dropped."""
+    out: list[TableSpec] = []
+    seen: set = set()
+
+    def add(t: TableSpec) -> None:
+        k = _spec_key(t, meta)
+        if k not in seen:
+            seen.add(k)
+            out.append(t)
+
+    for t in cands:
+        if not t.time_bearing(meta):
+            t.timezone = ""
+            add(t)
+            continue
+        split = {
+            tz: w
+            for tz, w in _tz_split(t, shapes, meta, use_runtime).items()
+            if tz != USER_TIMEZONE
+        }
+        # No named-timezone time queries (only time-free or user_timezone ones):
+        # connection default; selection drops it if it serves nothing.
+        order = sorted(split, key=lambda tz: (-split[tz][0], tz)) or [""]
+        t.timezone = order[0]
+        add(t)
+        for tz in order[1:]:
+            if _scoped_ok(_VariantSum(int(split[tz][1]), split[tz][2]), scoped_min, rt_min):
+                add(
+                    TableSpec(
+                        t.kind,
+                        t.domain,
+                        set(t.dims),
+                        set(t.measures),
+                        dict(t.filters),
+                        set(t.required),
+                        list(t.source_shapes),
+                        timezone=tz,
+                        exact=t.exact,
+                    )
+                )
+    return out
+
+
+def _access_excluded(t: TableSpec, meta: ExploreMeta) -> bool:
+    """Exact tables can't carry per-user access-filter values (no extra dimensions),
+    unless every access-filter field is already one of their dimensions."""
+    fields = set(getattr(meta, "access_filter_fields", None) or [])
+    return t.exact and bool(fields) and not fields <= t.dims
+
+
 def select_tables(cands, shapes, meta, cfg: Config, use_runtime, total_weight):
-    """Greedy by marginal covered weight until max_tables / target coverage."""
+    """Greedy by marginal strict-covered weight until max_tables / target coverage.
+
+    Tables left out of the strict total (access_filter) rank after every table that
+    adds to it, by the strict coverage they would add if validated."""
     unit_cov = {
         id(t): {(s.shape_id, vi) for s, vi, v in _units(shapes) if covers(t, s, v, meta)}
         for t in cands
     }
+    counted = {id(t): set() if _access_excluded(t, meta) else unit_cov[id(t)] for t in cands}
     weights = {
         (s.shape_id, vi): (v.runtime_db if use_runtime else v.runs_db)
         for s, vi, v in _units(shapes)
     }
-    chosen, covered = [], set()
+    chosen, covered, covered_any = [], set(), set()
     remaining = list(cands)
-    while remaining and len(chosen) < cfg.thresholds.max_tables:
-        best = max(
-            remaining,
-            key=lambda t: (
-                sum(weights[u] for u in unit_cov[id(t)] - covered),
-                t.kind == "wide",
-                -len(t.dims),
-            ),
+
+    def key(t):
+        return (
+            sum(weights[u] for u in counted[id(t)] - covered),
+            sum(weights[u] for u in unit_cov[id(t)] - covered_any),
+            t.kind == "wide",
+            -len(t.dims),
         )
-        gain = sum(weights[u] for u in unit_cov[id(best)] - covered)
-        if gain <= 0:
+
+    while remaining and len(chosen) < cfg.thresholds.max_tables:
+        best = max(remaining, key=key)
+        gain, gain_any = key(best)[:2]
+        if gain <= 0 and gain_any <= 0:
             break
         chosen.append(best)
-        covered |= unit_cov[id(best)]
+        covered |= counted[id(best)]
+        covered_any |= unit_cov[id(best)]
         remaining.remove(best)
         if total_weight and 100.0 * sum(weights[u] for u in covered) / total_weight >= (
             cfg.thresholds.target_coverage
@@ -358,21 +480,47 @@ def select_tables(cands, shapes, meta, cfg: Config, use_runtime, total_weight):
     return chosen, unit_cov
 
 
-def _notes(t: TableSpec, shapes_by_id, meta: ExploreMeta, timezones, cards) -> list[str]:
+def _tz_label(tz: str) -> str:
+    return tz or "connection default"
+
+
+def _tz_notes(t: TableSpec, meta: ExploreMeta, split: dict[str, list[float]]) -> list[str]:
+    if not t.time_bearing(meta):
+        return []
+    if t.timezone:
+        notes = [f'Timezone: set `timezone: "{t.timezone}"` in the aggregate_table query.']
+    else:
+        notes = [
+            (
+                "Timezone: leave `timezone` unset (these queries run in the connection's "
+                "default query time zone)."
+            )
+        ]
+    other = {tz: w for tz, w in split.items() if tz != t.timezone}
+    if other:
+        runs = int(sum(w[1] for w in other.values()))
+        rt = sum(w[2] for w in other.values())
+        names = ", ".join(_tz_label(tz) for tz in sorted(other))
+        notes.append(
+            f"{runs:,} runs / {rt:,.1f}s use other timezones ({names}) and are not covered "
+            "by this table."
+        )
+    if USER_TIMEZONE in other:
+        notes.append(
+            f"{int(other[USER_TIMEZONE][1]):,} of those runs use per-user time zones "
+            "(`user_timezone`): Looker needs one aggregate table per user time zone "
+            '(aggregate awareness docs, "Time zone factors").'
+        )
+    return notes
+
+
+def _notes(t: TableSpec, shapes_by_id, meta: ExploreMeta, cards) -> list[str]:
     notes = []
     rel = [f"{k}: {v}" for k, v in t.filters.items() if _RELATIVE_RE.search(v)]
     if rel:
         notes.append(
             "Relative date filter (" + "; ".join(rel) + "): use a datagroup that rebuilds at "
             "least daily so the window stays accurate."
-        )
-    if t.time_columns(meta):
-        tz = ", ".join(timezones) if timezones else "the explore/connection default"
-        notes.append(f"Time dimensions: set the aggregate table timezone to match queries ({tz}).")
-    if t.time_columns(meta) and len(timezones) > 1:
-        notes.append(
-            "Queries use several timezones (" + ", ".join(timezones) + "); an aggregate table "
-            "only matches queries in its own timezone. Standardize or add per-timezone tables."
         )
     if t.required:
         notes.append(
@@ -382,8 +530,16 @@ def _notes(t: TableSpec, shapes_by_id, meta: ExploreMeta, timezones, cards) -> l
     src = [shapes_by_id[s] for s in t.source_shapes if s in shapes_by_id]
     if any(s.measure_class == rules.CLASS_EXACT for s in src):
         notes.append(
-            "Exact-match measures: Looker only uses this table when a query's dimensions and "
-            "filters match it exactly."
+            "Exact-match measures: Looker only uses this table when a query's dimensions, "
+            "measures, filters and timezone match it exactly."
+        )
+    if _access_excluded(t, meta):
+        notes.append(
+            "Access filters (" + ", ".join(meta.access_filter_fields) + ") apply per user; an "
+            "exact-match table can't bake in their values or add them as dimensions, so Looker "
+            "will likely not use it. Not counted in strict coverage. Consider "
+            "allow_approximate_optimization (HLL) so a wide table with the access-filter "
+            "dimensions can serve these queries, or build one table per attribute value."
         )
     if any("fanout" in s.reasons for s in src):
         notes.append(
@@ -399,16 +555,28 @@ def _notes(t: TableSpec, shapes_by_id, meta: ExploreMeta, timezones, cards) -> l
         }
     )
     if ignored:
+        baked = sorted(p for p in ignored if p in t.filters)
         notes.append(
             "Queries also pass parameter(s) " + ", ".join(ignored) + " that none of their "
-            "fields read; confirm on a dev branch that Looker still picks this table "
+            "fields read"
+            + (" (their observed values are baked into the filters)" if baked else "")
+            + "; confirm on a dev branch that Looker still picks this table "
             "(SQL tab comment) when they are present."
         )
     derived = sorted(
         {m for s in src for m in s.queried_measures if meta.get(m) and meta.get(m).type == "number"}
     )
-    if derived:
-        notes.append("Includes building-block measures for number measures: " + ", ".join(derived))
+    blocks = sorted(
+        {b for m in derived for b in meta.measure_class(m).leaves if b != m and b in t.measures}
+    )
+    if blocks:
+        notes.append(
+            "Includes building-block measures "
+            + ", ".join(blocks)
+            + " (for number measures "
+            + ", ".join(derived)
+            + ")"
+        )
     return notes
 
 
@@ -427,6 +595,9 @@ def build_plan(
     wide_exclusions: dict[str, list[str]] | None = None,
     warehouse: dict | None = None,
     sampled: set[str] | None = None,
+    tz_distribution: list[dict] | None = None,
+    window: dict | None = None,
+    near_misses: list[Shape] | None = None,
 ) -> Plan:
     warehouse = warehouse or {}
     sampled = sampled or set()
@@ -444,15 +615,17 @@ def build_plan(
     total_weight = totals["db_runtime_s"] if use_runtime else float(total_db_runs)
 
     pending: dict[str, tuple[float, list[str]]] = {}
-    wide = build_wide(
-        shapes, meta, cfg, cards, required, cap, wide_exclusions, est_rows, pending, use_runtime
-    )
     rt_min = (
         totals["db_runtime_s"] * cfg.thresholds.min_scoped_runtime_pct / 100.0
         if use_runtime and cfg.thresholds.min_scoped_runtime_pct > 0
         else None
     )
+    wide = build_wide(
+        shapes, meta, cfg, cards, required, cap, wide_exclusions, est_rows, pending, use_runtime
+    )
+    wide = assign_timezones(wide, shapes, meta, use_runtime, scoped_min, rt_min)
     scoped = build_scoped(shapes, meta, cfg, required, scoped_min, wide, cards, rt_min)
+    scoped = assign_timezones(scoped, shapes, meta, use_runtime, scoped_min, rt_min)
     chosen, unit_cov = select_tables(wide + scoped, shapes, meta, cfg, use_runtime, total_weight)
 
     shapes_by_id = {s.shape_id: s for s in shapes}
@@ -464,24 +637,48 @@ def build_plan(
                 filter_weight[f] += v.runtime_db if use_runtime else v.runs_db
     used: set[str] = set()
     tables: list[AggTable] = []
-    covered_units: set = set()
+    covered_units: set = set()  # strict, counted (summary)
+    optimistic_units: set = set()
     for prio, t in enumerate(chosen, start=1):
         t.name = _name(t, meta.name or cfg.explore or "explore", meta, used, shapes_by_id)
-        cov, marg = Coverage(), Coverage()
-        seen_s, seen_m = set(), set()
+        excluded_strict = _access_excluded(t, meta)
+        cov, marg, sup = Coverage(), Coverage(), Coverage()
+        seen_s, seen_m, seen_x = set(), set(), set()
         examples = []
+        reasons: set[str] = set()
+        sup_units = set()
         for s, vi, v in _units(shapes):
             u = (s.shape_id, vi)
-            if u not in unit_cov[id(t)]:
+            strict = u in unit_cov[id(t)]
+            if strict or covers(t, s, v, meta, mode="superset"):
+                sup_units.add(u)
+                _cov_add(sup, s, v, s.shape_id not in seen_x)
+                seen_x.add(s.shape_id)
+                if v.params:
+                    reasons.add("ignored_parameter")
+                if (
+                    not strict
+                    and s.measure_class == rules.CLASS_EXACT
+                    and set(s.measures) != t.measures
+                ):
+                    reasons.add("exact_measure_subset")
+            if not strict:
                 continue
             _cov_add(cov, s, v, s.shape_id not in seen_s)
             seen_s.add(s.shape_id)
-            if u not in covered_units:
+            if not excluded_strict and u not in covered_units:
                 _cov_add(marg, s, v, s.shape_id not in seen_m)
                 seen_m.add(s.shape_id)
             if len(examples) < 5:
                 examples.extend(v.query_ids[:1])
-        covered_units |= unit_cov[id(t)]
+        if not excluded_strict:
+            covered_units |= unit_cov[id(t)]
+        optimistic_units |= sup_units
+        split = _tz_split(t, shapes, meta, use_runtime) if t.time_bearing(meta) else {}
+        if any(tz != t.timezone for tz in split):
+            reasons.add("multi_timezone")
+        if excluded_strict:
+            reasons.add("access_filter")
         grain = _grain_label(t, meta)
         n_est = est_rows.get(spec_key(sorted(t.dims), t.filters))
         est = (
@@ -508,7 +705,7 @@ def build_plan(
         )
         if not t.dims:
             est, src = 1, "estimate"
-        notes = _notes(t, shapes_by_id, meta, timezones, cards)
+        notes = _tz_notes(t, meta, split) + _notes(t, shapes_by_id, meta, cards)
         mat = _materialization(t, est, meta, cfg, warehouse, filter_weight, notes)
         if est is None:
             notes.append("Size unknown: run `aggplan estimate` to get a real row count.")
@@ -538,8 +735,12 @@ def build_plan(
                 measures=sorted(t.measures),
                 filters=dict(sorted(t.filters.items())),
                 time_grain=None if grain == "none" else grain,
+                timezone=(t.timezone or None) if t.time_bearing(meta) else None,
                 coverage=cov,
                 marginal_coverage=marg,
+                superset_coverage=sup,
+                match_confidence="needs_dev_check" if reasons else "high",
+                confidence_reasons=sorted(reasons),
                 est_rows=est,
                 est_rows_source=src,
                 reduction_factor=rf,
@@ -552,6 +753,10 @@ def build_plan(
     weights = {(s.shape_id, vi): v for s, vi, v in _units(shapes)}
     cov_runs = sum(weights[u].runs_db for u in covered_units)
     cov_rt = sum(weights[u].runtime_db for u in covered_units)
+    opt = covered_units | optimistic_units
+    opt_runs = sum(weights[u].runs_db for u in opt)
+    opt_rt = sum(weights[u].runtime_db for u in opt)
+    tot_rt = totals.get("db_runtime_s") or 0.0
     summary = Summary(
         queries=queries_count,
         shapes=len(shapes),
@@ -563,18 +768,26 @@ def build_plan(
         covered_db_runs=int(cov_runs),
         covered_db_runtime_s=round(cov_rt, 3),
         covered_db_runs_pct=round(100.0 * cov_runs / total_db_runs, 1) if total_db_runs else 0.0,
-        covered_db_runtime_pct=round(100.0 * cov_rt / totals["db_runtime_s"], 1)
-        if totals.get("db_runtime_s")
+        covered_db_runtime_pct=round(100.0 * cov_rt / tot_rt, 1) if tot_rt else 0.0,
+        optimistic_covered_db_runs=int(opt_runs),
+        optimistic_covered_db_runtime_s=round(opt_rt, 3),
+        optimistic_covered_db_runs_pct=round(100.0 * opt_runs / total_db_runs, 1)
+        if total_db_runs
         else 0.0,
+        optimistic_covered_db_runtime_pct=round(100.0 * opt_rt / tot_rt, 1) if tot_rt else 0.0,
     )
+    window = window or {}
 
     return Plan(
         model=cfg.model or meta.model or "",
         explore=cfg.explore or meta.name or "",
         generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
-        window_days=cfg.ingest.days,
+        window_days=window.get("window_days"),
+        window_start=window.get("start"),
+        window_end=window.get("end"),
         dialect=meta.dialect,
         query_timezones=timezones,
+        timezone_distribution=[TimezoneShare(**d) for d in (tz_distribution or [])],
         required_fields=required,
         base_rows=base_rows,
         row_cap_wide=cap,
@@ -591,9 +804,29 @@ def build_plan(
         summary=summary,
         aggregate_tables=tables,
         approx_opportunities=_approx(shapes, covered_units, meta, use_runtime),
-        uncovered_top_shapes=_uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min),
+        uncovered_top_shapes=_uncovered(
+            shapes, covered_units, scoped_min, use_runtime, rt_min, chosen=chosen, meta=meta
+        ),
         excluded=_excluded_groups(excluded),
+        nearest_misses=_near_misses(near_misses or [], use_runtime),
     )
+
+
+def _near_misses(below: list[Shape], use_runtime: bool, limit: int = 10) -> list[NearMiss]:
+    ranked = sorted(below, key=lambda s: (-s.weight(use_runtime), -s.runs_db, s.shape_id))
+    return [
+        NearMiss(
+            shape_id=s.shape_id,
+            dimensions=sorted(s.dims),
+            measures=sorted(s.queried_measures),
+            filter_fields=sorted(s.filter_fields),
+            measure_class=s.measure_class,
+            db_runs=int(s.runs_db),
+            db_runtime_s=round(s.runtime_db, 3),
+            min_runs_any_to_admit=max(int(s.runs_db), 1),
+        )
+        for s in ranked[:limit]
+    ]
 
 
 def _partition_dim(t: TableSpec, meta: ExploreMeta, pf: dict) -> str | None:
@@ -705,7 +938,29 @@ def _approx(shapes, covered_units, meta: ExploreMeta, use_runtime) -> list[Appro
     return out
 
 
-def _uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min=None, limit=15):
+def _blocker(s, v, chosen, meta) -> str | None:
+    """Why a chosen table that structurally serves this variant doesn't count it."""
+    for t in chosen:
+        if not covers(t, s, v, meta, check_tz=False):
+            continue
+        if not covers(t, s, v, meta):
+            if v.timezone == USER_TIMEZONE:
+                return "per-user time zone (user_timezone): needs one table per user timezone"
+            return (
+                f"query timezone {_tz_label(v.timezone)} differs from {t.name} "
+                f"({_tz_label(t.timezone)})"
+            )
+        if _access_excluded(t, meta):
+            return (
+                f"served by {t.name} only if access filters allow it (needs dev check; "
+                "not counted in strict coverage)"
+            )
+    return None
+
+
+def _uncovered(
+    shapes, covered_units, scoped_min, use_runtime, rt_min=None, limit=15, chosen=(), meta=None
+):
     out = []
     for s in shapes:
         unc = [v for vi, v in enumerate(s.variants) if (s.shape_id, vi) not in covered_units]
@@ -713,7 +968,10 @@ def _uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min=None, limi
             continue
         runs = sum(v.runs_db for v in unc)
         rt = sum(v.runtime_db for v in unc)
-        if s.measure_class == rules.CLASS_EXACT and not any(
+        blocked = [(v, b) for v in unc if meta and (b := _blocker(s, v, chosen, meta))]
+        if blocked and len(blocked) == len(unc):
+            reason = blocked[0][1]
+        elif s.measure_class == rules.CLASS_EXACT and not any(
             _scoped_ok(v, scoped_min, rt_min) for v in unc
         ):
             rt_txt = f" / {rt_min:,.0f}s DB runtime" if rt_min is not None else ""
@@ -729,6 +987,9 @@ def _uncovered(shapes, covered_units, scoped_min, use_runtime, rt_min=None, limi
             reason = (
                 "did not fit in a wide table (dims/rows caps) or not selected within max_tables"
             )
+        if blocked and len(blocked) < len(unc):
+            n = sum(v.runs_db for v, _ in blocked)
+            reason += f"; {n} of these DB runs: {blocked[0][1]}"
         out.append(
             UncoveredShape(
                 shape_id=s.shape_id,

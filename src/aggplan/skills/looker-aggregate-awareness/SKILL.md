@@ -42,12 +42,18 @@ Run each step. Always pass `--json` and parse stdout. Progress logs go to stderr
    aggplan run --profile <p> [--port 443] -m <model> -e <explore> [--days 90] --json
    ```
    - History and metadata are cached in `./aggplan_out/<model>__<explore>/`.
-     Pass `--refresh` to fetch them again.
-   - Exit code 5 means no eligible shapes. Suggest lowering `min_runs_any` (small
-     or demo instances) or widening `--days`. Show the `excluded` reasons from
-     `agg_plan.json` if one exists.
+     Pass `--refresh` to fetch them again. A different `--days` than the cached
+     window re-fetches history automatically.
+   - Exit code 5 means no eligible shapes. The error JSON lists the top `excluded`
+     reasons and `nearest_misses` (each with the `min_runs_any` that would admit it),
+     and `agg_plan.md`/`.json` are still written. Show those, then suggest lowering
+     `min_runs_any` (small or demo instances) or widening `--days`.
 4. **Summarize for the user** from the JSON:
-   - coverage: `summary.covered_db_runtime_pct` and `covered_db_runs_pct`
+   - coverage: `summary.covered_db_runtime_pct` and `covered_db_runs_pct` (strict,
+     the number to quote), plus `optimistic_covered_db_runtime_pct` as the upper bound
+   - per table: `timezone` to set, and `match_confidence`; for `needs_dev_check`
+     tables give the `confidence_reasons` and say they must be checked in
+     Development Mode before counting on them
    - the table list: name, type, marginal runs and runtime
    - `approx_opportunities` and the top `uncovered_top_shapes`, each with its reason
 

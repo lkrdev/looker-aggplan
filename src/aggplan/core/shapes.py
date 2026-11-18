@@ -15,6 +15,18 @@ from aggplan.core import rules
 from aggplan.core.classify import ExploreMeta
 from aggplan.core.timeframes import finer_than
 
+USER_TIMEZONE = "user_timezone"
+
+
+def norm_tz(tz) -> str:
+    """Query timezone as recorded by Looker; "" means the connection default.
+
+    `user_timezone` is kept as its own sentinel (each user's own timezone)."""
+    if tz is None or (isinstance(tz, float) and math.isnan(tz)):
+        return ""
+    t = str(tz).strip()
+    return "" if t.lower() in ("", "nan", "none", "null") else t
+
 
 @dataclass
 class Variant:
@@ -23,6 +35,10 @@ class Variant:
     runs_db: int = 0
     runtime_db: float = 0.0
     query_ids: list[str] = field(default_factory=list)
+    timezone: str = ""
+    # Values of parameters the query passed but no selected field reads (dropped
+    # from `filters`); exact-match tables bake them in to mirror the query.
+    params: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -66,6 +82,8 @@ class Shape:
                         "runs_db": v.runs_db,
                         "runtime_db": v.runtime_db,
                         "query_ids": v.query_ids[:20],
+                        "timezone": v.timezone,
+                        "params": v.params,
                     }
                     for v in self.variants
                 ]
@@ -116,8 +134,10 @@ def build_shapes(
     meta: ExploreMeta,
     analyze: AnalyzeConfig,
     thresholds: Thresholds,
+    below: list[Shape] | None = None,
 ) -> tuple[list[Shape], list[Excluded], bool]:
-    """Returns (shapes, excluded, use_runtime)."""
+    """Returns (shapes, excluded, use_runtime). Shapes under `min_runs_any` are
+    excluded; pass a list as `below` to receive them (for "nearest misses")."""
     use_runtime = bool(queries["runtime_db"].notna().any()) if len(queries) else False
     excl_res = [re.compile(p) for p in analyze.exclude_fields_regex]
     shapes: dict[str, Shape] = {}
@@ -137,6 +157,7 @@ def build_shapes(
         # Parameters/templated filters passed by a dashboard but read by no field in
         # this query don't change its SQL; drop them instead of excluding the query.
         ignored_params: list[str] = []
+        ignored_vals: dict[str, str] = {}
         if analyze.ignore_unused_parameters:
             used = set(fields) | {
                 k
@@ -147,7 +168,7 @@ def build_shapes(
                 f = meta.get(k)
                 if f and f.kind in ("parameter", "filter") and meta.parameter_is_inert(k, used):
                     ignored_params.append(k)
-                    filters.pop(k)
+                    ignored_vals[k] = filters.pop(k)
 
         bad = None
         for name in list(fields) + list(filters):
@@ -192,8 +213,10 @@ def build_shapes(
             _excl(next((r for r in reasons if r), "ineligible_measure"))
             continue
 
-        # Shape-level fan-out: dims/filters from a view that fans out its ancestors.
-        touched = {meta.get(f).view for f in dims | set(dim_filters)}
+        # Shape-level fan-out: any selected/filtered field (dimensions *and* measures,
+        # since a measure's view also gets joined) from a view that fans out its
+        # ancestors makes Looker render the other measures as symmetric aggregates.
+        touched = {meta.get(f).view for f in dims | set(dim_filters) | all_measures | leaves}
         fan_views = {v for v in touched if meta.view_fans_out(v)}
         if (
             fan_views
@@ -229,8 +252,12 @@ def build_shapes(
             )
             variants[sid] = {}
         s = shapes[sid]
-        vkey = json.dumps(dim_filters, sort_keys=True)
-        v = variants[sid].setdefault(vkey, Variant(filters=dim_filters))
+        tz = norm_tz(q.get("timezone"))
+        vkey = json.dumps([dim_filters, tz, ignored_vals], sort_keys=True)
+        v = variants[sid].setdefault(
+            vkey,
+            Variant(filters=dim_filters, timezone=tz, params=dict(sorted(ignored_vals.items()))),
+        )
         v.runs_total += int(q["runs_total"])
         v.runs_db += runs_db
         v.runtime_db += rt
@@ -251,6 +278,8 @@ def build_shapes(
             # Attribute the runs once per shape to keep totals right.
             excluded[-1].runs_db = s.runs_db
             excluded[-1].runtime_db = s.runtime_db
+            if below is not None:
+                below.append(s)
             continue
         out.append(s)
     out.sort(key=lambda s: (-s.weight(use_runtime), -s.runs_db, s.shape_id))

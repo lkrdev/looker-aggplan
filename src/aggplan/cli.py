@@ -109,12 +109,33 @@ def _emit(as_json: bool, data: dict, human: str | None = None) -> None:
         typer.echo(human if human is not None else json.dumps(data, indent=2, default=str))
 
 
-def _fail(as_json: bool, code: int, msg: str, fix: str = "") -> None:
+def _fail(as_json: bool, code: int, msg: str, fix: str = "", extra: dict | None = None) -> None:
     if as_json:
-        typer.echo(json.dumps({"ok": False, "error": msg, "fix": fix}))
+        typer.echo(json.dumps({"ok": False, "error": msg, "fix": fix, **(extra or {})}))
     else:
         _log(f"ERROR: {msg}" + (f"\nFix: {fix}" if fix else ""))
+        if extra:
+            _log(_no_shapes_human(extra))
     raise typer.Exit(code)
+
+
+def _no_shapes_human(extra: dict) -> str:
+    lines = []
+    if extra.get("excluded"):
+        lines.append("Top excluded reasons:")
+        lines += [
+            f"  {e['reason']}: {e['queries']} queries, {e['db_runs']} DB runs"
+            for e in extra["excluded"]
+        ]
+    if extra.get("nearest_misses"):
+        lines.append("Nearest misses (min_runs_any that would admit them):")
+        lines += [
+            f"  {n['min_runs_any_to_admit']}: {', '.join(n['dimensions'] + n['measures'])}"
+            for n in extra["nearest_misses"]
+        ]
+    if extra.get("files"):
+        lines.append("Partial report: " + ", ".join(extra["files"]))
+    return "\n".join(lines)
 
 
 def _guard(as_json: bool, fn, *a, **kw):
@@ -273,6 +294,7 @@ def analyze(
             EXIT_NO_SHAPES,
             "No eligible query shapes found.",
             "Lower --min-runs-any, widen --days, or check excluded reasons.",
+            pipeline.no_shapes_details(cfg),
         )
     _emit(as_json, {"ok": True, **info})
 
@@ -416,11 +438,16 @@ def run(
     _wh(cfg, no_wh=no_warehouse_metadata)
     work = _guard(as_json, cfg.work_dir)
     art = pipeline.Artifacts(work)
-    need_api = (not history_file and (refresh or not art.queries.exists())) or (
+    # A cached API ingest for a different --days window would silently mislabel
+    # the plan: re-fetch it.
+    stale = None if (history_file or refresh) else pipeline.cached_window_mismatch(cfg)
+    if stale:
+        _log(f"{stale}; re-fetching history")
+    need_api = (not history_file and (refresh or stale or not art.queries.exists())) or (
         not explore_file and (refresh or not art.explore_meta.exists())
     )
     client = _client(cfg) if need_api else None
-    if history_file or refresh or not art.queries.exists():
+    if history_file or refresh or stale or not art.queries.exists():
         _guard(as_json, pipeline.ingest, cfg, client, history_file, _log)
     else:
         _log(f"using cached {art.queries} (pass --refresh to re-fetch)")
@@ -428,11 +455,20 @@ def run(
         _guard(as_json, pipeline.enrich, cfg, client, explore_file, False, _log)
     a = _guard(as_json, pipeline.analyze, cfg)
     if a["shapes"] == 0:
+        # Still write the report (summary, excluded reasons, nearest misses).
+        _guard(as_json, pipeline.propose, cfg)
+        rep = pipeline.report(cfg, ["json", "md", "csv"])
         _fail(
             as_json,
             EXIT_NO_SHAPES,
             "No eligible query shapes found.",
-            "Lower min_runs_any, widen --days, or inspect excluded reasons.",
+            "Lower min_runs_any (see nearest_misses), widen --days, or inspect excluded "
+            "reasons in agg_plan.md.",
+            {
+                "plan": str(cfg.work_dir() / "agg_plan.json"),
+                "files": rep["written"],
+                **pipeline.no_shapes_details(cfg),
+            },
         )
     plan = _guard(as_json, pipeline.propose, cfg)
     rep = pipeline.report(cfg, ["json", "md", "csv"])
@@ -490,6 +526,9 @@ def _plan_summary(plan: Plan, cfg: Config) -> dict:
                 "marginal_db_runs": t.marginal_coverage.db_runs,
                 "marginal_db_runtime_s": round(t.marginal_coverage.db_runtime_s, 2),
                 "est_rows": t.est_rows,
+                "timezone": t.timezone,
+                "match_confidence": t.match_confidence,
+                "confidence_reasons": t.confidence_reasons,
             }
             for t in plan.aggregate_tables
         ],
@@ -503,7 +542,8 @@ def _plan_human(plan: Plan) -> str:
     lines = [
         (
             f"{plan.model}/{plan.explore}: {len(plan.aggregate_tables)} tables cover "
-            f"{s.covered_db_runs_pct}% of DB runs, {s.covered_db_runtime_pct}% of DB runtime"
+            f"{s.covered_db_runs_pct}% of DB runs, {s.covered_db_runtime_pct}% of DB runtime "
+            f"(strict; optimistic {s.optimistic_covered_db_runtime_pct}%)"
         ),
     ]
     for t in plan.aggregate_tables:
@@ -511,6 +551,8 @@ def _plan_human(plan: Plan) -> str:
             f"  {t.priority:>2}. {t.name} [{t.type}] dims={len(t.dimensions)} "
             f"measures={len(t.measures)} filters={len(t.filters)} "
             f"+{t.marginal_coverage.db_runs} runs"
+            + (f" tz={t.timezone}" if t.timezone else "")
+            + (f" [{', '.join(t.confidence_reasons)}]" if t.confidence_reasons else "")
         )
     return "\n".join(lines)
 
