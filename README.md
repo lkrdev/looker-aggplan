@@ -58,7 +58,10 @@ flowchart LR
 - **enrich** fetches the explore's LookML metadata and can optionally probe field cardinality.
 - **analyze** groups queries into shapes and classifies measures.
 - **propose** picks the tables that cover the most DB work.
-- **estimate** measures real row counts and trims tables that are too big.
+- **estimate** measures real row counts and trims tables that are too big. On BigQuery
+  it also prices query and build bytes with free dry runs (net bytes and payback per table).
+- **validate** generates SQL for each table's queries (no warehouse queries) and checks
+  Looker's aggregate-awareness comments: PASS / FAIL / NOT_FOUND per table.
 - **report** writes the Markdown and CSV files.
 
 ## Requirements
@@ -70,6 +73,7 @@ flowchart LR
 - Looker API permissions:
   - `see_system_activity`, for `ingest`.
   - Access to the model, for `enrich`.
+  - `develop`, for `validate` in the dev workspace (the default).
   - `use_sql_runner`, for `estimate` and `--probe-cardinality`, and on BigQuery also for
     `enrich`/`run`, which read the base table's partition metadata with 3 small
     `INFORMATION_SCHEMA` queries through SQL Runner (skip with `--no-warehouse-metadata`).
@@ -84,7 +88,8 @@ tests and SQL Runner queries are excluded by default.
 |---|---|---|
 | `ingest` | `ceil(days / chunk_days)` (default 13) | 0 |
 | `enrich --probe-cardinality` | 0 | candidate fields (+1 base count without BigQuery metadata) |
-| `estimate --yes` | 0 | ≤ `--max-queries` (default 60) |
+| `estimate --yes` | 0 | ≤ `--max-queries` (default 60), plus free dry runs for the cost model |
+| `validate` | 0 | 0 (generates SQL only) |
 | everything else | 0 | 0 |
 
 Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. Probe and estimate

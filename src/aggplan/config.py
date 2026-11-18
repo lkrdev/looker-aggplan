@@ -50,6 +50,8 @@ class Thresholds(BaseModel):
     target_coverage: float = 80.0  # % of DB runtime
     max_filter_dim_cardinality: int = 1000
     top_shapes: int = 5000
+    # Tables adding fewer marginal DB runs per day than this are flagged low_usage.
+    min_runs_per_day: float = 0.5
 
 
 class AnalyzeConfig(BaseModel):
@@ -87,9 +89,19 @@ class WarehouseConfig(BaseModel):
     max_scan_gb: float = 1000.0
     # Size using only the latest N days of partitions; date-grain counts are scaled up.
     sizing_window_days: int | None = None
-    # Suggest partition_keys/cluster_keys only for tables at least this big.
-    partition_min_rows: int = 1_000_000
-    increment_offset: int = 3
+    # Suggest partition_keys/cluster_keys only when the table's estimated bytes per
+    # partition (at the partition dimension's grain) reach this many GB. BigQuery
+    # recommends clustering over partitioning for small partitions.
+    partition_min_gb: float = 1.0
+    # How many days late data can arrive; converted to increment_offset units of the
+    # increment_key's grain (ceil(days / grain days)).
+    late_arrival_days: int = 3
+    # Explicit increment_offset override (in increment units); None = derive it.
+    increment_offset: int | None = None
+    # Assumed PDT rebuild frequency for build-cost math: hourly, daily, weekly, static.
+    build_frequency: str = "daily"
+    # Max free dry runs (BigQuery cost estimates) `estimate` makes for the cost model.
+    max_dry_runs: int = 200
 
 
 class Config(BaseModel):

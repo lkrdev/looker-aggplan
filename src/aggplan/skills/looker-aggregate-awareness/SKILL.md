@@ -93,11 +93,26 @@ Run each step. Always pass `--json` and parse stdout. Progress logs go to stderr
      that batch ran and progress is saved. Show the user the GB figure and ask before
      raising `--max-scan-gb` or adding `--sizing-window-days`.
    - `--probe-cardinality` feeds per-dimension cardinalities into wide-table packing.
+   - On BigQuery, `estimate` also builds a cost model with free dry runs (no data
+     scanned, capped by `warehouse.max_dry_runs`). Report `cost_summary.net_bytes` and,
+     per table, `cost.net_bytes`, `runs_per_build` vs `payback_runs_per_build`. Ask
+     how often the tables would rebuild (`--build-frequency hourly|daily|weekly|static`).
 7. **Hand off.** Point the user to `agg_plan.md` (for the developer),
    `agg_plan.json` (machine-readable) and `agg_plan.csv` (tickets and sheets). Call out
    any `BLOCKER:` notes (for example, the base table has `require_partition_filter`)
    and the suggested `materialization` (`increment_key`, `partition_keys`,
-   `cluster_keys`).
+   `cluster_keys`). Flag `low_usage` tables (below `thresholds.min_runs_per_day`).
+8. **Validate after the developer adds the tables** (on their dev branch):
+   ```bash
+   aggplan validate --profile <p> -m M -e E --json
+   ```
+   It only generates SQL (no warehouse queries) and reads Looker's
+   `-- use existing` / `-- Did not use …; <reason>` comments. Report each table's
+   `verdict` with its `reasons`. Dev mode checks the branch the API user has checked
+   out, so the API user must be the developer (or have that branch checked out);
+   otherwise every table shows NOT_FOUND. If `workspace` is `production`, say the dev
+   session didn't stick (see `note`), that only deployed LookML was checked, and that
+   only PASS is conclusive there (Looker prints the "Did not use" reasons in dev mode).
 
 ## Guardrails
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from collections import Counter
 from collections.abc import Callable
@@ -14,12 +15,14 @@ import pandas as pd
 
 from aggplan.config import Config
 from aggplan.core.classify import ExploreMeta
+from aggplan.core.coverage import TableSpec, covers
 from aggplan.core.domains import assign_domains
 from aggplan.core.estimate import (
     GB,
     PriceOnly,
     Sizer,
     SizingBudgetExceeded,
+    build_key,
     count_rows,
     estimate_tables,
     probe_cardinality,
@@ -38,7 +41,13 @@ from aggplan.core.warehouse import (
     partition_date,
 )
 from aggplan.looker.cli import LookerClient, LookerCliError
-from aggplan.looker.queries import HISTORY_FIELDS, HISTORY_FILTER_FIELDS, date_chunks, history_body
+from aggplan.looker.queries import (
+    HISTORY_FIELDS,
+    HISTORY_FILTER_FIELDS,
+    date_chunks,
+    history_body,
+    sizing_body,
+)
 from aggplan.models import Plan
 from aggplan.report.csvout import write_csv
 from aggplan.report.markdown import render_markdown
@@ -67,6 +76,8 @@ class Artifacts:
             "domains": "domains.json",
             "plan": "agg_plan.json",
             "estimates": "estimates.json",
+            "costs": "cost.json",
+            "validate": "validate.json",
             "warehouse": "warehouse_meta.json",
             "md": "agg_plan.md",
             "csv": "agg_plan.csv",
@@ -564,7 +575,10 @@ def propose(cfg: Config) -> Plan:
         tz_distribution=timezone_distribution(df),
         window=ingest_info,
         near_misses=below,
+        costs=_read_json(art.costs) if art.costs.exists() else None,
     )
+    if art.validate.exists():
+        plan.validation = _read_json(art.validate)
     art.plan.write_text(plan.model_dump_json(indent=2))
     # Keep the human-readable handoff files in sync with the plan.
     art.md.write_text(render_markdown(plan))
@@ -710,13 +724,21 @@ def estimate(
             "queries": p.n,
             "planned_gb": round(p.planned_bytes / GB, 2),
             "unpriced_queries": p.unpriced,
+            "dry_runs_planned": sum(map(len, _cost_targets(cfg, plan, _load_shapes(art))))
+            if sizer.supports_cost and meta.connection
+            else 0,
             "note": "first batch only (counting the current plan); trim/grow checks may "
-            "add up to --max-queries more",
+            "add up to --max-queries more. Cost-model dry runs are free (no data scanned)",
         }
     except SizingBudgetExceeded:
         save()  # keep everything counted so far
         raise
+    cost_doc = cost_model(cfg, client, meta, plan, _load_shapes(art), sizer, log)
+    _write_json(art.costs, cost_doc)
+    plan = propose(cfg)
     return {
+        "dry_runs": cost_doc.get("dry_runs", 0),
+        "cost_note": cost_doc.get("note", ""),
         "queries_used": max_queries - budget["left"],
         "budget_exhausted": budget["left"] <= 0,
         "scan_gb": round(sizer.spent_bytes / GB, 2),
@@ -842,6 +864,269 @@ def _estimate_rounds(
     )
     save()
     return propose(cfg)
+
+
+# ---- cost model ---------------------------------------------------------------------
+def _cost_targets(cfg: Config, plan: Plan, shapes: list[Shape]):
+    """Tables to price (all planned), then shapes by DB runtime, capped at
+    warehouse.max_dry_runs dry runs in total."""
+    cap = max(cfg.warehouse.max_dry_runs, 0)
+    tables = plan.aggregate_tables[:cap]
+    ranked = sorted(shapes, key=lambda s: (-s.runtime_db, -s.runs_db, s.shape_id))
+    return tables, ranked[: max(cap - len(tables), 0)]
+
+
+def cost_model(
+    cfg: Config,
+    client: LookerClient,
+    meta: ExploreMeta,
+    plan: Plan,
+    shapes: list[Shape],
+    sizer: Sizer,
+    log: Log = _noop,
+) -> dict:
+    """Free BigQuery dry runs: bytes per run of one representative query per shape
+    (its heaviest filter variant) and the full build bytes of every planned table."""
+    if not (sizer.supports_cost and meta.connection):
+        return {
+            "supported": False,
+            "note": "dry-run pricing is not supported for this connection; no cost model",
+        }
+    tables, rep_shapes = _cost_targets(cfg, plan, shapes)
+    doc: dict = {"supported": True, "shape_bytes": {}, "build_bytes": {}, "errors": {}}
+    n = 0
+
+    def price(body: dict) -> int:
+        nonlocal n
+        sql = client.run_inline(body, fmt="sql")
+        n += 1  # one dry run (free: BigQuery prices it without scanning data)
+        est = client.cost_estimate(meta.connection, sql)
+        if est.get("cost_unit"):
+            doc["cost_unit"] = est["cost_unit"]
+        if est.get("cache_hit"):
+            doc["cache_hits"] = doc.get("cache_hits", 0) + 1
+        return int(est.get("cost") or 0)
+
+    for t in tables:
+        body = sizing_body(
+            cfg.model, cfg.explore, t.dimensions + t.measures, {**sizer.base_filters, **t.filters}
+        )
+        if t.timezone:
+            body["query_timezone"] = t.timezone
+        try:
+            doc["build_bytes"][build_key(t.dimensions, t.measures, t.filters)] = price(body)
+        except (LookerCliError, ValueError, AttributeError) as e:
+            doc["errors"][t.name] = str(e)
+    for s in rep_shapes:
+        v = s.variants[0]
+        body = sizing_body(
+            cfg.model,
+            cfg.explore,
+            sorted(set(s.dims) | set(s.queried_measures)),
+            {**v.filters, **v.params},
+        )
+        if v.timezone:
+            body["query_timezone"] = v.timezone
+        try:
+            doc["shape_bytes"][s.shape_id] = price(body)
+        except (LookerCliError, ValueError, AttributeError) as e:
+            doc["errors"][s.shape_id] = str(e)
+    doc["dry_runs"] = n
+    if n and not (doc["build_bytes"] or doc["shape_bytes"]):
+        first = next(iter(doc["errors"].values()), "")
+        doc["supported"] = False
+        doc["note"] = f"all {n} dry runs failed ({first}); no cost model"
+        log(f"cost model: {doc['note']}")
+        return doc
+    doc["note"] = (
+        f"{n} dry runs (free, no data scanned): {len(doc['build_bytes'])} table builds, "
+        f"{len(doc['shape_bytes'])} representative queries (one per shape, heaviest variant)"
+    )
+    log(f"cost model: {doc['note']}")
+    return doc
+
+
+# ---- validate -----------------------------------------------------------------------
+# Best-effort: the comments Looker writes into generated SQL when aggregate awareness
+# picks a table, e.g.
+#   -- use existing order_items::daily_sales in my_scratch.LR$...
+#   -- Did not use order_items::monthly_sales; it does not include ... fields ...
+# The formats are not a documented contract; unknown lines are ignored.
+_USE_RE = re.compile(r"^\s*--\s*use existing\s+([\w.]+)::(\w+)", re.IGNORECASE | re.MULTILINE)
+_SKIP_RE = re.compile(
+    r"^\s*--\s*Did not use\s+([\w.]+)::(\w+)\s*[;:,]?\s*(.*)$", re.IGNORECASE | re.MULTILINE
+)
+COMMENT_FORMATS = [
+    "-- use existing <explore>::<aggregate_table> [in <schema.table>]",
+    "-- Did not use <explore>::<aggregate_table>; <reason>",
+]
+
+
+def parse_aa_comments(sql: str) -> dict:
+    """{"used": table or None, "skipped": {table: reason}} from Looker's SQL comments."""
+    used = _USE_RE.search(sql or "")
+    return {
+        "used": used.group(2).lower() if used else None,
+        "skipped": {m.group(2).lower(): m.group(3).strip() for m in _SKIP_RE.finditer(sql or "")},
+    }
+
+
+def _verdict(table: str, parsed: dict) -> tuple[str, str]:
+    name = table.lower()
+    if parsed["used"] == name:
+        return "PASS", ""
+    if parsed["used"]:
+        return "OTHER", f"served by {parsed['used']}"
+    if name in parsed["skipped"]:
+        return "FAIL", parsed["skipped"][name] or "Looker did not use it"
+    return "NOT_FOUND", "no aggregate-awareness comment for this table (not in the LookML yet?)"
+
+
+def _table_spec(t, plan: Plan) -> TableSpec:
+    return TableSpec(
+        t.type,
+        t.domain,
+        set(t.dimensions),
+        set(t.measures),
+        dict(t.filters),
+        set(plan.required_fields) & set(t.dimensions),
+        timezone=t.timezone or "",
+    )
+
+
+def validate(
+    cfg: Config, client: LookerClient, dev: bool = True, per_table: int = 3, log: Log = _noop
+) -> dict:
+    """Generate SQL (never run it) for each table's example and representative
+    queries, in the dev workspace when possible, and read Looker's aggregate-awareness
+    comments into PASS / FAIL / NOT_FOUND / OTHER per table. No warehouse queries."""
+    art = Artifacts(cfg.work_dir())
+    plan = Plan.model_validate_json(art.plan.read_text())
+    meta = _meta(_read_json(art.explore_meta), cfg)
+    shapes = _load_shapes(art)
+    workspace, switched, note = "production", False, ""
+    if dev:
+        try:
+            client.update_session("dev")
+            switched = True
+            workspace = client.session().get("workspace_id") or "production"
+        except LookerCliError as e:
+            note = f"switching to dev failed: {e}. "
+        if workspace != "dev":
+            note += (
+                "Could not keep the API session in the dev workspace (each looker-cli call "
+                "starts a new session unless the token is reused: looker.token_file); "
+                "validated against production LookML."
+            )
+        else:
+            note += (
+                "Dev mode checks the branch the API user has checked out: the API user must "
+                "be the LookML developer, or have the branch with the aggregate tables "
+                "checked out. "
+            )
+    if workspace != "dev":
+        note += (
+            " Outside Development Mode Looker may only print `-- use existing`; the "
+            "`-- Did not use …` reasons are dev-mode comments. Only PASS is conclusive "
+            "here, and NOT_FOUND is expected for tables Looker didn't pick."
+        )
+    out_tables, n_queries = [], 0
+    try:
+        for t in plan.aggregate_tables:
+            items: list[dict] = []
+            for qid in t.example_query_ids[:per_table]:
+                items.append({"source": "example_query", "query_id": qid})
+            spec = _table_spec(t, plan)
+            seen = {i["query_id"] for i in items}
+            reps = sorted(
+                (
+                    (s, v)
+                    for s in shapes
+                    for v in s.variants
+                    if covers(spec, s, v, meta) and not (set(v.query_ids) & seen)
+                ),
+                key=lambda sv: (-sv[1].runtime_db, -sv[1].runs_db),
+            )[:per_table]
+            for s, v in reps:
+                items.append({"source": "representative", "shape": s, "variant": v})
+            results, counts, reasons = [], {}, []
+            for it in items:
+                try:
+                    if it["source"] == "example_query":
+                        sql = client.query_sql(it["query_id"])
+                        ref = {"query_id": it["query_id"]}
+                    else:
+                        s, v = it["shape"], it["variant"]
+                        body = sizing_body(
+                            cfg.model,
+                            cfg.explore,
+                            sorted(set(s.dims) | set(s.queried_measures)),
+                            {**v.filters, **v.params},
+                        )
+                        body["limit"] = "500"
+                        if v.timezone:
+                            body["query_timezone"] = v.timezone
+                        sql = client.run_inline(body, fmt="sql")
+                        ref = {"shape_id": s.shape_id, "timezone": v.timezone}
+                except LookerCliError as e:
+                    if e.kind in ("auth", "permission", "network", "missing"):
+                        raise
+                    results.append({"source": it["source"], "verdict": "ERROR", "reason": str(e)})
+                    continue
+                n_queries += 1
+                parsed = parse_aa_comments(sql)
+                verdict, reason = _verdict(t.name, parsed)
+                counts[verdict] = counts.get(verdict, 0) + 1
+                if reason and verdict in ("FAIL", "OTHER") and reason not in reasons:
+                    reasons.append(reason)
+                results.append(
+                    {
+                        "source": it["source"],
+                        **ref,
+                        "verdict": verdict,
+                        "used": parsed["used"],
+                        "reason": reason,
+                    }
+                )
+            if counts.get("FAIL"):
+                verdict = "FAIL"
+            elif counts.get("PASS"):
+                verdict = "PASS"
+            elif counts.get("OTHER"):
+                verdict = "OTHER"
+            else:
+                verdict = "NOT_FOUND"
+            log(f"validate {t.name}: {verdict} {counts}")
+            out_tables.append(
+                {
+                    "name": t.name,
+                    "verdict": verdict,
+                    "counts": counts,
+                    "reasons": reasons,
+                    "queries": results,
+                }
+            )
+    finally:
+        if switched:
+            try:
+                client.update_session("production")
+            except LookerCliError as e:
+                note += f" Could not switch the session back to production: {e}."
+    doc = {
+        "workspace": workspace,
+        "dev_requested": dev,
+        "queries": n_queries,
+        "warehouse_queries": 0,
+        "note": note.strip() or "SQL generated only; nothing ran on the warehouse.",
+        "comment_formats": COMMENT_FORMATS,
+        "tables": out_tables,
+    }
+    _write_json(art.validate, doc)
+    plan.validation = doc
+    art.plan.write_text(plan.model_dump_json(indent=2))
+    art.md.write_text(render_markdown(plan))
+    write_csv(plan, art.csv)
+    return doc
 
 
 # ---- report -------------------------------------------------------------------------

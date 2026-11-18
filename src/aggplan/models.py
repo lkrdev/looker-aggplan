@@ -26,6 +26,52 @@ class Materialization(BaseModel):
     cluster_keys: list[str] = Field(default_factory=list)
 
 
+class TableCost(BaseModel):
+    """Bytes (BigQuery dry runs, free) attributed to the table's marginal coverage."""
+
+    bytes_per_run_before: int | None = Field(
+        default=None, description="DB-run-weighted dry-run bytes of the queries it takes over."
+    )
+    bytes_per_run_after: int | None = Field(
+        default=None,
+        description="Rough bytes to scan the table per query: est_rows x column widths "
+        "(strings 32 B, others 8 B), at least BigQuery's 10 MB per-table minimum.",
+    )
+    query_bytes_avoided: int | None = Field(
+        default=None, description="(before - after) x marginal DB runs in the window."
+    )
+    priced_db_runs: int = 0
+    unpriced_db_runs: int = 0
+    build_bytes_full: int | None = None
+    build_bytes_incremental: int | None = Field(
+        default=None,
+        description="build_bytes_full x (increment_offset + 1 periods) / partition range.",
+    )
+    builds_per_window: float | None = None
+    build_bytes: int | None = Field(
+        default=None, description="Bytes to build the table over the window (first build full)."
+    )
+    net_bytes: int | None = Field(default=None, description="query_bytes_avoided - build_bytes.")
+    runs_per_build: float | None = Field(
+        default=None, description="Marginal DB runs per build at the build frequency."
+    )
+    payback_runs_per_build: int | None = Field(
+        default=None, description="DB runs per build needed for one build to pay for itself."
+    )
+    note: str = ""
+
+
+class CostSummary(BaseModel):
+    supported: bool = False
+    window_days: int | None = None
+    build_frequency: str = "daily"
+    query_bytes_avoided: int = 0
+    build_bytes: int = 0
+    net_bytes: int = 0
+    dry_runs: int = 0
+    note: str = ""
+
+
 class AggTable(BaseModel):
     name: str
     type: Literal["wide", "scoped"]
@@ -55,6 +101,22 @@ class AggTable(BaseModel):
         description="Optimistic coverage: also exact-match queries using a subset of the "
         "table's measures or other values of parameters no selected field reads.",
     )
+    runs_per_day: float | None = Field(
+        default=None, description="Marginal DB runs per day of the history window."
+    )
+    avg_db_runtime_s: float | None = Field(
+        default=None, description="Average DB runtime per marginal DB run."
+    )
+    cumulative_db_runtime_pct: float = Field(
+        default=0.0, description="Strict covered DB runtime % of this and all higher tables."
+    )
+    cumulative_db_runs_pct: float = 0.0
+    low_usage: bool = Field(
+        default=False, description="Marginal runs/day below thresholds.min_runs_per_day."
+    )
+    cost: TableCost | None = Field(
+        default=None, description="Bytes cost/benefit (after `aggplan estimate` on BigQuery)."
+    )
     match_confidence: Literal["high", "needs_dev_check"] = "high"
     confidence_reasons: list[str] = Field(
         default_factory=list,
@@ -63,7 +125,8 @@ class AggTable(BaseModel):
     est_rows: int | None = None
     est_rows_source: Literal["estimate", "sampled", "probe", "unknown"] = "unknown"
     reduction_factor: float | None = Field(
-        default=None, description="base_rows / est_rows (higher is better)."
+        default=None,
+        description="base_rows / est_rows: rows vs the full base table, not a speed-up.",
     )
     materialization: Materialization = Field(default_factory=Materialization)
     notes: list[str] = Field(default_factory=list)
@@ -166,6 +229,10 @@ class Plan(BaseModel):
     approx_opportunities: list[ApproxOpportunity] = Field(default_factory=list)
     uncovered_top_shapes: list[UncoveredShape] = Field(default_factory=list)
     excluded: list[ExcludedGroup] = Field(default_factory=list)
+    cost_summary: CostSummary | None = None
+    validation: dict | None = Field(
+        default=None, description="Result of `aggplan validate` (also in validate.json)."
+    )
     nearest_misses: list[NearMiss] = Field(
         default_factory=list,
         description="Top shapes below min_runs_any, with the threshold that would admit them.",

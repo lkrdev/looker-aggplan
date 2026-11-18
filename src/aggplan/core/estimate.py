@@ -73,6 +73,11 @@ def spec_key(dims: list[str], filters: dict[str, str]) -> str:
     return json.dumps([sorted(dims), dict(sorted(filters.items()))])
 
 
+def build_key(dims, measures, filters: dict[str, str]) -> str:
+    """Build bytes depend on dimensions, measures and filters."""
+    return json.dumps([sorted(dims), sorted(measures), dict(sorted(filters.items()))])
+
+
 @dataclass
 class Sizer:
     client: LookerClient

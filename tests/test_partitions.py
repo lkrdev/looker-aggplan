@@ -114,12 +114,15 @@ def test_enrich_maps_partition_field_and_uses_metadata_rows(tmp_path):
     assert wide[0].materialization.increment_offset == 3
     # Small table (size unknown here) -> no partition/cluster keys, with a note.
     assert wide[0].materialization.partition_keys == []
-    assert any("no partition_keys/cluster_keys needed" in n for n in wide[0].notes)
+    assert any(
+        "No partition_keys/cluster_keys suggested (size unknown)" in n for n in wide[0].notes
+    )
 
 
 def test_partition_and_cluster_keys_for_large_tables(tmp_path):
     cfg, _ = _setup(tmp_path, _fake())
-    cfg.warehouse.partition_min_rows = 10_000
+    # 20,000 rows x (50 GB / 310,412 rows) over 365 daily partitions ~ 9.5 MB each.
+    cfg.warehouse.partition_min_gb = 0.001
     art = pipeline.Artifacts(cfg.work_dir())
     art.cardinality.write_text(json.dumps({"cards": {}, "base_rows": 310412}))
     plan = pipeline.propose(cfg)

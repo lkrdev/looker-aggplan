@@ -61,6 +61,8 @@ All stage commands read and write files in a per-explore **work directory**:
 ├── near_misses.json     # analyze: shapes below min_runs_any (for "Nearest misses")
 ├── domains.json         # analyze: domains, weight (runtime or runs), analyze_settings
 ├── estimates.json       # estimate: real row counts, errors, base rows, wide exclusions, bytes per query
+├── cost.json            # estimate: dry-run bytes per table build and per representative query
+├── validate.json        # validate: per-table PASS / FAIL / NOT_FOUND / OTHER
 ├── agg_plan.json        # propose / estimate: the plan (schema: `aggplan schema`)
 ├── agg_plan.md          # propose / estimate / report: human-readable plan
 └── agg_plan.csv         # propose / estimate / report: one row per recommended table
@@ -98,7 +100,8 @@ Calls fall into three groups:
 | `ingest` | `ceil(days / chunk_days)` | `ceil(days / chunk_days)` (default 90 / 7 → 13) | 0 |
 | `enrich` | 1 `lookml_model_explore` (+ 6 for metadata on BigQuery) | 0 | 3 `INFORMATION_SCHEMA` queries on BigQuery, otherwise 0 |
 | `enrich --probe-cardinality` | the above + 3–4 per sizing query | 0 | the above + `D`, plus 1 base row count unless BigQuery metadata supplied it (see [enrich](#enrich)) |
-| `estimate --yes` | 3–4 per sizing query | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known |
+| `estimate --yes` | 3–4 per sizing query, plus 2 per cost-model dry run (≤ `warehouse.max_dry_runs`, default 200) | 0 | ≤ `--max-queries` (default 60), including the base row count if not already known. Cost-model dry runs scan nothing |
+| `validate` | 2 session calls (dev mode), 1 per checked query (`run_query … sql` or `run_inline_query` format `sql`) | 0 | 0 (SQL is generated, never run) |
 | `analyze`, `propose`, `report`, `schema` | 0 | 0 | 0 |
 
 **Worked example** (the bundled [`gaming` / `events` run](references/examples/gaming_events/README.md),
@@ -202,13 +205,22 @@ The plan then gains:
   name (project/dataset), which stays only in the local `warehouse_meta.json`, so plans
   are safe to share as far as table names go.
 - Per table, `materialization` (shown as **Suggested materialization**):
-  - `increment_key` (the partition dimension) and `increment_offset`
-    (`warehouse.increment_offset`, default 3), when the table contains the partition
-    dimension. It is only included when queries use that dimension; it is never forced in.
+  - `increment_key` (the partition dimension) and `increment_offset`, when the table
+    contains the partition dimension. It is only included when queries use that
+    dimension; it is never forced in. `increment_offset` is grain-aware:
+    `ceil(warehouse.late_arrival_days / days per increment unit)` (3 late days → 3 at
+    date grain, 1 at week or month grain), unless `warehouse.increment_offset` overrides
+    it. No `increment_key` is suggested when every baked time filter is an absolute range
+    that ends before the newest partition: that table never changes, so build it once.
   - `partition_keys` = [partition dimension] and `cluster_keys` = up to 4 most-filtered
-    non-time dimensions, only when `est_rows ≥ warehouse.partition_min_rows`
-    (1,000,000). Smaller tables get a note: "Small table (…): no partition_keys/cluster_keys
-    needed".
+    non-time dimensions, only when the table's estimated **bytes per partition** reach
+    `warehouse.partition_min_gb` (1 GB). Bytes are `est_rows ×` the base table's average
+    row size (`total_logical_bytes / total_rows`, a rough upper bound), spread over the
+    partition range at the partition dimension's grain. BigQuery recommends clustering
+    over partitioning for small partitions (its partitioning guidance puts the break-even
+    at roughly 10 GB per partition, so the 1 GB default is lenient), and Looker only
+    clusters BigQuery aggregate tables that are partitioned, so smaller tables get
+    neither, with a note.
 - With `require_partition_filter = true`, every table whose build query has no partition
   filter gets a **`BLOCKER:`** note, because the PDT build would fail. The note lists the
   options: bake in a partition filter that matching queries also carry (the table then
@@ -446,6 +458,14 @@ marginal **strict** covered weight until `max_tables` or `target_coverage` is re
   serve. A copy for another timezone is added as a candidate when that timezone's
   queries alone pass the scoped qualification; it is selected only if its marginal gain
   wins within `max_tables`.
+- **Diminishing returns:** each table reports `runs_per_day` (marginal DB runs per day
+  of the window), `avg_db_runtime_s` and the cumulative strict coverage
+  (`cumulative_db_runtime_pct`, `cumulative_db_runs_pct`), shown as a **Coverage curve**
+  in `agg_plan.md`. Tables below `thresholds.min_runs_per_day` (0.5) are flagged
+  `low_usage` with a note: consider skipping them or a rarely firing datagroup.
+- **Size column:** after `estimate` on BigQuery, `agg_plan.md` shows `bytes/run before →
+  table size`. Otherwise it shows `reduction_factor` relabelled as "rows vs full base
+  table (not a speed-up)".
 - **Naming:** wide tables are named `{explore}__{domain}__{grain}__wide`. Scoped tables
   are named after their main measure: `{explore}__{domain}__{grain}__scoped_{measure}`.
   `{domain}` is omitted when it equals the explore, `{grain}` is `none` without a time
@@ -458,6 +478,7 @@ marginal **strict** covered weight until `max_tables` or `target_coverage` is re
 | `--max-dims-wide` | int | `15` | Maximum dimensions in a wide table. |
 | `--max-rows-wide` | int | `5000000` | Absolute row cap for a wide table. It is tightened to `base_rows / min_reduction_factor` when base rows are known. |
 | `--target-coverage` | float | `80.0` | Stop selecting once this % of DB weight (runtime, or runs) is covered. |
+| `--build-frequency` | str | `daily` | Rebuild frequency for the cost model (see [Cost / benefit](#cost--benefit)). Not persisted: set `warehouse.build_frequency` in `aggplan.yaml` to keep it. |
 
 Plus `-c`, `-m`, `-e`, `--out-dir`, `--json`.
 
@@ -477,7 +498,7 @@ aggplan propose -m my_model -e my_explore --max-tables 6
 ```text
 aggplan estimate [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-dir DIR]
                  [--max-candidates N] [--max-queries N] [--max-scan-gb GB]
-                 [--sizing-window-days N] [--price-only] --yes [--json]
+                 [--sizing-window-days N] [--price-only] [--build-frequency F] --yes [--json]
 ```
 
 Measures real row counts for planned tables in the warehouse, then re-proposes. It
@@ -491,7 +512,14 @@ works in rounds (at most 12):
    (`pending_size_checks`).
 
 It stops when nothing changes or the budget is spent, then counts any uncounted
-tables in the final plan. Every count neutralizes the explore's `always_filter` /
+tables in the final plan. Finally it builds the **cost model** with free BigQuery dry
+runs (`connection_cost_estimate`, no data scanned), capped at `warehouse.max_dry_runs`
+(200): the full build SQL of every planned table (dimensions + measures + filters, no
+COUNT wrapper), then one representative query per shape (its heaviest filter variant,
+with its timezone), heaviest shapes first. Results go to `cost.json`; `propose` folds
+them into each table's `cost` (see [Cost / benefit](#cost--benefit)). Without dry-run
+support (non-BigQuery, or the dry runs fail) the cost fields stay null with a note.
+Every count neutralizes the explore's `always_filter` /
 `conditionally_filter` defaults and keeps each table's own filters (see
 [Sizing and `always_filter`](#what-talks-to-looker)). Each batch is
 [priced before it runs](#sizing-cost-guard).
@@ -504,6 +532,7 @@ tables in the final plan. Every count neutralizes the explore's `always_filter` 
 | `--max-scan-gb` | float | `1000` (`warehouse.max_scan_gb`) | Total GB the sizing queries may scan, priced by dry run first. If a batch would exceed it, nothing in the batch runs, progress is saved and the command exits `2`. `0` = unlimited. |
 | `--sizing-window-days` | int | – (`warehouse.sizing_window_days`) | [Sample](#sampling---sizing-window-days) the latest N days, but only for tables that contain the partition dimension_group (scaled, `sampled`). Other tables are counted in full. |
 | `--max-candidates` | int | all | Only count the top N planned tables per round. |
+| `--build-frequency` | str | `daily` (`warehouse.build_frequency`) | Assumed rebuild frequency for build-cost math: `hourly`, `daily`, `weekly` or `static` (built once). |
 
 Plus [common options](#common-options).
 
@@ -519,14 +548,97 @@ and sampled flags per query), `cardinality.json` (if new cardinalities were prob
 
 The JSON result includes `queries_used`, `budget_exhausted`, `scan_gb`,
 `unpriced_queries`, `sampled_tables`, `base_rows`, `row_cap_wide`,
-`coverage_runtime_pct` (before/after), `trimmed`, `size_checks`, `wide_exclusions` and
-`errors`.
+`coverage_runtime_pct` (before/after), `trimmed`, `size_checks`, `wide_exclusions`,
+`errors`, `dry_runs` and `cost_note` (`--price-only` reports `dry_runs_planned`).
+
+#### Cost / benefit
+
+All figures are bytes (BigQuery on-demand bills bytes; GB = 1024³) over the history
+window (`window_days`; for file input `ingest.days` is assumed), attributed to each
+table's **marginal** strict coverage so the table figures add up:
+
+```text
+bytes_per_run_before = DB-run-weighted dry-run bytes of the representative queries
+bytes_per_run_after  = max(est_rows × row width, 10 MB)   # strings 32 B, other columns 8 B;
+                                                          # 10 MB = BigQuery minimum per table
+query_bytes_avoided  = Σ (before − after) × marginal DB runs
+builds_per_window    = hourly 24×days · daily days · weekly days/7 · static 1
+build_bytes          = full + (builds − 1) × incremental   # with increment_key
+                     = builds × full                        # otherwise (static: 1 × full)
+incremental          = full × (increment_offset + 1) × grain days / partition range days
+net_bytes            = query_bytes_avoided − build_bytes
+payback_runs_per_build = ceil(build_bytes / builds / avoided bytes per run)
+```
+
+Compare `payback_runs_per_build` with `runs_per_build` (marginal DB runs per build):
+below it, a build pays for itself. Everything is a rough estimate: dry-run bytes of one
+variant stand for the whole shape, row widths are guessed, and slot-based (editions)
+pricing bills slot time, not bytes. A run served from BigQuery's own 24-hour result
+cache bills 0 bytes, so `query_bytes_avoided` is an upper bound when identical queries
+repeat (`cost.json` records `cost_unit` and any dry-run `cache_hits`). Tables whose baked
+time filters are a closed past range are costed as one build whatever the frequency.
+`history.total_runtime` (DB runtime) is Looker-side wall time, an upper bound on
+warehouse time.
 
 ```bash
 aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --price-only   # quote GB first
 aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --yes
 aggplan estimate --profile <profile> --port 443 -m my_model -e my_explore --yes \
   --max-scan-gb 200 --sizing-window-days 30      # large partitioned table
+```
+
+### validate
+
+```text
+aggplan validate [-c PATH] [-m MODEL] [-e EXPLORE] [--profile P] [--port N] [--out-dir DIR]
+                 [--dev | --production] [--per-table N] [--json]
+```
+
+Checks that Looker actually picks each planned table, **without running anything on the
+warehouse**. For each table it takes up to `--per-table` (3) `example_query_ids` (Looker
+generates their SQL: `run_query <id> sql`) and up to `--per-table` representative
+queries it serves (their fields, filters, parameter values and timezone, generated with
+`run_inline_query` format `sql`). It reads Looker's aggregate-awareness comments in the
+generated SQL:
+
+```text
+-- use existing <explore>::<aggregate_table> [in <schema.table>]
+-- Did not use <explore>::<aggregate_table>; <reason>
+```
+
+These formats are what Looker prints today, not a documented contract, so parsing is
+best-effort (other lines are ignored). Per query: `PASS` (this table was used), `OTHER`
+(another aggregate table was used), `FAIL` (Looker said why it skipped this table) or
+`NOT_FOUND` (no comment for it, for example because the table isn't in the LookML yet).
+Per table: `FAIL` if any query failed, else `PASS` if any passed, else `OTHER`, else
+`NOT_FOUND`, with Looker's reasons. A saved query that no longer exists is recorded as
+`ERROR` and skipped.
+
+With `--dev` (default) it switches the API session to the developer's **dev workspace**
+(`update_session` `{"workspace_id": "dev"}`) so uncommitted LookML on the user's dev
+branch is checked, and switches back to production at the end. The workspace only sticks
+when every looker-cli call reuses one token, so `validate --dev` always passes
+`--token-file` to looker-cli. If the session still isn't in dev, it validates against
+production LookML and says so in `note`. The API user needs the `develop` permission for
+dev mode.
+
+> [!IMPORTANT]
+> Dev mode evaluates the branch that the **API credentials' user** has checked out. API
+> keys often belong to an admin or service user, not the LookML developer. The API user
+> must be the developer, or have the branch with the aggregate tables checked out;
+> otherwise every table shows `NOT_FOUND`.
+
+Outside Development Mode Looker may only print `-- use existing`; the `-- Did not use …`
+reasons are dev-mode comments. In production only `PASS` is conclusive, and `NOT_FOUND`
+is expected for tables Looker didn't pick (`note` says so).
+
+**Writes:** `validate.json` (`workspace`, `queries`, `warehouse_queries: 0`, `note`,
+`comment_formats`, per-table `verdict`, `counts`, `reasons`, `queries`), the plan's
+`validation` field and a **Validation** section in `agg_plan.md`. `propose` keeps the
+last validation in the plan. Exits `0` unless Looker errors.
+
+```bash
+aggplan validate --profile <profile> --port 443 -m my_model -e my_explore --json
 ```
 
 ### report
@@ -681,6 +793,7 @@ Performance notes:
 | `thresholds.target_coverage` | `80.0` | propose | Stop when this % of DB weight (runtime if available, else runs) is covered. |
 | `thresholds.max_filter_dim_cardinality` | `1000` | propose | Shapes that filter on a non-time field with more distinct values than this are kept out of wide tables, and their filter variants aren't merged into one scoped table. Needs cardinalities. |
 | `thresholds.top_shapes` | `5000` | analyze | Keep only the top N shapes by weight. The rest are excluded as `beyond_top_shapes`. |
+| `thresholds.min_runs_per_day` | `0.5` | propose | Tables adding fewer marginal DB runs per day of the window are flagged `low_usage` (note + coverage curve). Needs a known window (API ingest). |
 
 ### `analyze`
 
@@ -705,8 +818,11 @@ See [partition awareness](#partition-awareness-bigquery), the
 | `warehouse.partition_field` | – | enrich | Override the LookML field mapped to the partition column, e.g. `events.event_date`. |
 | `warehouse.max_scan_gb` | `1000.0` | probe, estimate | Total GB the sizing queries may scan, priced before running. `0` = unlimited. Flag: `--max-scan-gb`. |
 | `warehouse.sizing_window_days` | – | probe, estimate | Size using only the latest N days of partitions. `estimate` samples only tables containing the partition dimension_group (scaled, `est_rows_source: "sampled"`) and counts others in full. The probe windows every query (plain-dimension cardinalities are lower bounds). Flag: `--sizing-window-days`. |
-| `warehouse.partition_min_rows` | `1000000` | propose | Suggest `partition_keys` / `cluster_keys` only for tables at least this big. |
-| `warehouse.increment_offset` | `3` | propose | `increment_offset` suggested with `increment_key`. |
+| `warehouse.partition_min_gb` | `1.0` | propose | Suggest `partition_keys` / `cluster_keys` only when estimated bytes per partition reach this many GB (see [Partition awareness](#partition-awareness-bigquery)). Replaces `partition_min_rows`. |
+| `warehouse.late_arrival_days` | `3` | propose | Days data can arrive late; `increment_offset = ceil(days / grain days)`. |
+| `warehouse.increment_offset` | – | propose | Explicit `increment_offset` (in increment units); overrides `late_arrival_days`. |
+| `warehouse.build_frequency` | `daily` | propose, estimate | Rebuild frequency for the cost model: `hourly`, `daily`, `weekly`, `static`. Flag: `--build-frequency`. |
+| `warehouse.max_dry_runs` | `200` | estimate | Cap on free cost-model dry runs (table builds first, then shapes by DB runtime). |
 
 Example:
 

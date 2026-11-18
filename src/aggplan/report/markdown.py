@@ -10,6 +10,25 @@ def _fmt_s(x: float) -> str:
     return f"{x:,.1f}s"
 
 
+def _fmt_b(n: float | None) -> str:
+    """Bytes in binary units (GB = 1024^3), signed."""
+    if n is None:
+        return "—"
+    sign = "-" if n < 0 else ""
+    n = abs(float(n))
+    for unit, div in (("TB", 1024**4), ("GB", 1024**3), ("MB", 1024**2), ("KB", 1024)):
+        if n >= div:
+            return f"{sign}{n / div:,.1f} {unit}"
+    return f"{sign}{n:,.0f} B"
+
+
+def _size_cell(t) -> str:
+    c = t.cost
+    if c and c.bytes_per_run_before is not None and c.bytes_per_run_after is not None:
+        return f"{_fmt_b(c.bytes_per_run_before)} → {_fmt_b(c.bytes_per_run_after)}"
+    return f"{t.reduction_factor:,.0f}x rows" if t.reduction_factor else "—"
+
+
 def _list(items: list[str]) -> str:
     return "<br>".join(f"`{i}`" for i in items) if items else "—"
 
@@ -23,6 +42,24 @@ def _conf(t) -> str:
     if t.match_confidence == "high":
         return "high"
     return "needs dev check (" + ", ".join(t.confidence_reasons) + ")"
+
+
+def _validation_md(v: dict) -> str:
+    out = ["## Validation (generated SQL, no warehouse queries)\n"]
+    out.append(
+        f"Workspace: `{v.get('workspace')}` · {v.get('queries', 0)} queries checked · "
+        f"{v.get('note', '')}\n"
+    )
+    out.append("| Table | Verdict | Queries (pass / fail / not found / other) | Reasons |")
+    out.append("|---|---|---|---|")
+    for t in v.get("tables", []):
+        c = t.get("counts", {})
+        reasons = "<br>".join(t.get("reasons", [])[:3]) or "—"
+        out.append(
+            f"| `{t['name']}` | **{t['verdict']}** | {c.get('PASS', 0)} / {c.get('FAIL', 0)} / "
+            f"{c.get('NOT_FOUND', 0)} / {c.get('OTHER', 0)} | {reasons} |"
+        )
+    return "\n".join(out) + "\n"
 
 
 def render_markdown(plan: Plan) -> str:
@@ -62,7 +99,17 @@ def render_markdown(plan: Plan) -> str:
         out.append(f"| Base table rows | {plan.base_rows:,} |")
     if plan.row_cap_wide:
         out.append(f"| Wide-table row cap | {plan.row_cap_wide:,} |")
-    out.append(f"| Recommended tables | {len(plan.aggregate_tables)} |\n")
+    out.append(f"| Recommended tables | {len(plan.aggregate_tables)} |")
+    cs = plan.cost_summary
+    if cs and cs.supported:
+        out.append(
+            f"| Query bytes avoided / build bytes / net ({cs.window_days} days, "
+            f"{cs.build_frequency} builds) | {_fmt_b(cs.query_bytes_avoided)} / "
+            f"{_fmt_b(cs.build_bytes)} / **{_fmt_b(cs.net_bytes)}** |"
+        )
+    elif cs:
+        out.append(f"| Cost model | {cs.note or 'not available'} |")
+    out.append("")
     out.append(
         "> **Strict** coverage follows Looker's documented matching rules (same timezone; "
         "exact-match queries need identical dimensions, measures and filters) and leaves out "
@@ -132,17 +179,19 @@ def render_markdown(plan: Plan) -> str:
     out.append("## Recommended aggregate tables\n")
     out.append(
         "| # | Name | Type | Domain | Grain | Timezone | Dims | Measures | Filters "
-        "| Marginal DB runs | Marginal DB runtime | Est. rows | Reduction | Confidence |"
+        "| Marginal DB runs | Marginal DB runtime | Runs/day | Est. rows "
+        "| Bytes/run → table (or rows vs base) | Confidence |"
     )
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for t in plan.aggregate_tables:
         out.append(
             f"| {t.priority} | `{t.name}` | {t.type} | {t.domain} | {t.time_grain or '—'} | "
             f"{_tz_cell(t)} | {len(t.dimensions)} | {len(t.measures)} | {len(t.filters)} | "
             f"{t.marginal_coverage.db_runs:,} | {_fmt_s(t.marginal_coverage.db_runtime_s)} | "
+            f"{'—' if t.runs_per_day is None else f'{t.runs_per_day:g}'}"
+            f"{' ⚠ low' if t.low_usage else ''} | "
             f"{f'{t.est_rows:,}' if t.est_rows is not None else 'unknown'} ({t.est_rows_source}) | "
-            f"{f'{t.reduction_factor:,.0f}x' if t.reduction_factor else '—'} | "
-            f"{_conf(t)} |"
+            f"{_size_cell(t)} | {_conf(t)} |"
         )
     out.append("")
     for t in plan.aggregate_tables:
@@ -155,6 +204,51 @@ def render_markdown(plan: Plan) -> str:
             f"{t.superset_coverage.db_runs:,} runs, {_fmt_s(t.superset_coverage.db_runtime_s)})\n"
         )
         out.append(f"Match confidence: **{_conf(t)}**\n")
+        if t.runs_per_day is not None or t.avg_db_runtime_s is not None:
+            out.append(
+                f"Usage: {'—' if t.runs_per_day is None else f'{t.runs_per_day:g}'} marginal DB "
+                f"runs/day · avg {_fmt_s(t.avg_db_runtime_s or 0.0)} DB runtime per run\n"
+            )
+        if t.reduction_factor:
+            out.append(
+                f"Rows vs full base table (not a speed-up): {t.reduction_factor:,.0f}x fewer\n"
+            )
+        if t.cost:
+            c = t.cost
+            na = "—"
+            rows = [
+                (
+                    "Bytes per run before → after",
+                    (f"{_fmt_b(c.bytes_per_run_before)} → {_fmt_b(c.bytes_per_run_after)}"),
+                ),
+                (
+                    "Query bytes avoided (window)",
+                    (f"{_fmt_b(c.query_bytes_avoided)} ({c.priced_db_runs:,} priced DB runs)"),
+                ),
+                (
+                    "Build bytes: full / incremental",
+                    (f"{_fmt_b(c.build_bytes_full)} / {_fmt_b(c.build_bytes_incremental)}"),
+                ),
+                (
+                    "Builds in window / build bytes",
+                    (f"{c.builds_per_window or na} / {_fmt_b(c.build_bytes)}"),
+                ),
+                ("**Net bytes**", f"**{_fmt_b(c.net_bytes)}**"),
+                (
+                    "Runs per build / runs needed to pay back a build",
+                    (
+                        f"{na if c.runs_per_build is None else c.runs_per_build} / "
+                        f"{na if c.payback_runs_per_build is None else c.payback_runs_per_build}"
+                    ),
+                ),
+            ]
+            lines = [f"| {k} | {v} |" for k, v in rows]
+            out.append(
+                "**Cost / benefit (dry runs)**\n\n| | |\n|---|---|\n"
+                + "\n".join(lines)
+                + (f"\n\n_{c.note}_" if c.note else "")
+                + "\n"
+            )
         out.append("**Dimensions**\n```\n" + ("\n".join(t.dimensions) or "(none)") + "\n```")
         out.append("**Measures**\n```\n" + "\n".join(t.measures) + "\n```")
         if t.filters:
@@ -181,6 +275,29 @@ def render_markdown(plan: Plan) -> str:
         if t.example_query_ids:
             out.append("Example query ids: " + ", ".join(t.example_query_ids))
         out.append("")
+
+    if plan.aggregate_tables:
+        out.append("## Coverage curve\n")
+        out.append(
+            "Cumulative strict coverage as tables are added in priority order. Flat steps "
+            "mean diminishing returns.\n"
+        )
+        out.append(
+            "| # | Table | Marginal DB runtime | Cumulative DB runtime % | Cumulative DB runs % "
+            "| Runs/day |"
+        )
+        out.append("|---|---|---|---|---|---|")
+        for t in plan.aggregate_tables:
+            out.append(
+                f"| {t.priority} | `{t.name}` | {_fmt_s(t.marginal_coverage.db_runtime_s)} | "
+                f"{t.cumulative_db_runtime_pct}% | {t.cumulative_db_runs_pct}% | "
+                f"{'—' if t.runs_per_day is None else f'{t.runs_per_day:g}'}"
+                f"{' ⚠ low usage' if t.low_usage else ''} |"
+            )
+        out.append("")
+
+    if plan.validation:
+        out.append(_validation_md(plan.validation))
 
     if plan.approx_opportunities:
         out.append("## Approximate count-distinct opportunities\n")

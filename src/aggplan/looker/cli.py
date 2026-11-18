@@ -26,6 +26,8 @@ class LookerClient(Protocol):
     def cost_estimate(self, connection: str, sql: str) -> dict: ...
     def run_inline(self, body: dict, fmt: str = "json", out_path: Path | None = None) -> str: ...
     def run_sql(self, sql: str, model: str, fmt: str = "json") -> str: ...
+    def update_session(self, workspace_id: str) -> dict: ...
+    def query_sql(self, query_id: str) -> str: ...
 
 
 def _classify(stderr: str) -> str:
@@ -109,6 +111,21 @@ class LookerCli:
 
     def lookml_model(self, model: str) -> dict:
         return self._json(["api", "lookmlmodel", "lookml_model", model])
+
+    def update_session(self, workspace_id: str) -> dict:
+        """Switch the API session's workspace ("dev" or "production"). Only persists
+        across looker-cli calls when the token is reused (`--token-file`)."""
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"workspace_id": workspace_id}, fh)
+            body_path = fh.name
+        try:
+            return self._json(["api", "session", "update_session", body_path])
+        finally:
+            Path(body_path).unlink(missing_ok=True)
+
+    def query_sql(self, query_id: str) -> str:
+        """Looker-generated SQL of a saved query (result format `sql`: nothing runs)."""
+        return self._run(["api", "query", "run_query", str(query_id), "sql"])
 
     def run_inline(self, body: dict, fmt: str = "json", out_path: Path | None = None) -> str:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:

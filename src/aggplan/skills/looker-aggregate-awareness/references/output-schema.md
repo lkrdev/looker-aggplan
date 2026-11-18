@@ -20,12 +20,17 @@ Print the full JSON Schema with `aggplan schema`.
 | `.superset_coverage` | Optimistic coverage (see `summary.optimistic_covered_*`) |
 | `.match_confidence`, `.confidence_reasons` | `high`, or `needs_dev_check` with reasons: `multi_timezone` (time-bearing queries in other timezones aren't counted for this table; strict coverage already excludes them), `ignored_parameter` (queries pass parameters no field reads; exact tables bake the values into `filters`), `exact_measure_subset` (more queries would match if subset measures were accepted), `access_filter` (per-user values can't be baked into an exact table that doesn't group by the access-filter fields) |
 | `.est_rows`, `.est_rows_source` | `estimate` (SQL Runner COUNT), `sampled` (`estimate --sizing-window-days`: only tables containing the partition dimension_group, counted over the latest N days and scaled up; other tables are counted in full), `probe` (product of cardinalities) or `unknown` |
-| `.reduction_factor` | `base_rows / est_rows` (higher is better) |
-| `.materialization` | Suggested settings (BigQuery partition metadata required): `increment_key` + `increment_offset` when the table contains the partition dimension; `partition_keys` and `cluster_keys` (up to 4 most-filtered non-time dimensions) only when `est_rows ≥ warehouse.partition_min_rows` |
+| `.reduction_factor` | `base_rows / est_rows`: rows vs the full base table, not a speed-up |
+| `.materialization` | Suggested settings (BigQuery partition metadata required): `increment_key` + `increment_offset` (`ceil(late_arrival_days / grain days)`) when the table contains the partition dimension, unless its baked time filters are a closed past range; `partition_keys` and `cluster_keys` (up to 4 most-filtered non-time dimensions) only when estimated bytes per partition ≥ `warehouse.partition_min_gb` |
+| `.runs_per_day`, `.avg_db_runtime_s`, `.low_usage` | Marginal DB runs per day of the window, average DB runtime per marginal run, and whether runs/day is below `thresholds.min_runs_per_day` |
+| `.cumulative_db_runtime_pct`, `.cumulative_db_runs_pct` | Strict coverage of this table plus all higher-priority ones (the coverage curve) |
+| `.cost` | After `estimate` on BigQuery (free dry runs): `bytes_per_run_before`/`_after`, `query_bytes_avoided`, `build_bytes_full`/`_incremental`, `builds_per_window`, `build_bytes`, `net_bytes`, `runs_per_build`, `payback_runs_per_build`, `priced_db_runs`/`unpriced_db_runs`, `note`. Bytes over the window; null without dry-run support |
 | `.notes` | Developer caveats: datagroup, timezone (the single value to set, and the runs in other timezones it doesn't cover), required fields, exact-match, small-table materialization, and `BLOCKER:` notes (for example, the base table requires a partition filter that the build lacks) |
 | `approx_opportunities` | count_distinct measures that could roll up if approximation were enabled |
 | `uncovered_top_shapes` | The largest shapes the plan doesn't serve, with the reason |
 | `excluded` | Queries skipped, grouped by reason, with example query ids |
+| `cost_summary` | Totals of the cost model: `query_bytes_avoided`, `build_bytes`, `net_bytes`, `dry_runs`, `window_days`, `build_frequency`, `supported`, `note` (null before `estimate`) |
+| `validation` | Last `aggplan validate` result: `workspace`, `queries`, `note`, per-table `verdict` (`PASS`, `FAIL`, `NOT_FOUND`, `OTHER`), `counts`, `reasons` |
 | `nearest_misses` | The largest shapes below `min_runs_any`, with the `min_runs_any` value that would admit each |
 
 ## Spec → LookML (done by the developer)

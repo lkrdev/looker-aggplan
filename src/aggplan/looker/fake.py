@@ -25,6 +25,12 @@ class FakeLookerCli:
     cost_fn: object = None
     # Optional: SQL Runner responses for non-COUNT SQL (e.g. INFORMATION_SCHEMA), by substring.
     sql_responses: dict = field(default_factory=dict)
+    # Validate: current API workspace, whether switching to dev works, and canned
+    # generated SQL (by saved query id, or as a function of an inline body).
+    workspace: str = "production"
+    dev_ok: bool = True
+    saved_sql: dict = field(default_factory=dict)
+    sql_fn: object = None
     _last_body: dict = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -35,7 +41,20 @@ class FakeLookerCli:
         self.calls.append(("session",))
         if self.fail_session:
             raise LookerCliError("401 Unauthorized", "auth")
-        return {"workspace_id": "production"}
+        return {"workspace_id": self.workspace}
+
+    def update_session(self, workspace_id: str) -> dict:
+        self.calls.append(("update_session", workspace_id))
+        if workspace_id == "production" or self.dev_ok:
+            self.workspace = workspace_id
+        return {"workspace_id": self.workspace}
+
+    def query_sql(self, query_id: str) -> str:
+        self.calls.append(("query_sql", str(query_id)))
+        if str(query_id) not in self.saved_sql:
+            raise LookerCliError("404 Not found", "not_found")
+        sql = self.saved_sql[str(query_id)]
+        return sql(self.workspace) if callable(sql) else sql
 
     def explore(self, model: str, explore: str) -> dict:
         self.calls.append(("explore", model, explore))
@@ -58,6 +77,8 @@ class FakeLookerCli:
                 text = self.history_csv if first else self.history_csv.splitlines()[0] + "\n"
             else:
                 text = "[]"
+        elif fmt == "sql" and self.sql_fn is not None:
+            text = self.sql_fn(body, self.workspace)
         elif fmt == "sql":
             self._last_body = body
             # Embed the body so run_sql can recover it even when SQL is batched.

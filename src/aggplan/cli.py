@@ -57,6 +57,23 @@ NoWhOpt = Annotated[
     ),
 ]
 FileOpt = Annotated[str | None, typer.Option("--from-file", help="Use a local file instead")]
+FREQS = ("hourly", "daily", "weekly", "static")
+FreqOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--build-frequency",
+        help="Assumed aggregate-table rebuild frequency for build-cost math: "
+        "hourly, daily, weekly or static",
+    ),
+]
+
+
+def _freq(cfg: Config, freq: str | None, as_json: bool) -> None:
+    if freq is None:
+        return
+    if freq not in FREQS:
+        _fail(as_json, EXIT_CONFIG, f"unknown --build-frequency {freq!r}", f"Use one of {FREQS}.")
+    cfg.warehouse.build_frequency = freq
 
 
 def _log(msg: str) -> None:
@@ -314,6 +331,7 @@ def propose(
     max_dims_wide: Annotated[int | None, typer.Option()] = None,
     max_rows_wide: Annotated[int | None, typer.Option()] = None,
     target_coverage: Annotated[float | None, typer.Option()] = None,
+    build_frequency: FreqOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
     """Build wide + scoped aggregate table candidates and write agg_plan.json."""
@@ -332,6 +350,7 @@ def propose(
             target_coverage=target_coverage,
         ),
     )
+    _freq(cfg, build_frequency, as_json)
     plan = _guard(as_json, pipeline.propose, cfg)
     _emit(as_json, _plan_summary(plan, cfg), _plan_human(plan))
 
@@ -351,6 +370,7 @@ def estimate(
     max_scan_gb: ScanOpt = None,
     sizing_window_days: WindowOpt = None,
     price_only: PriceOpt = False,
+    build_frequency: FreqOpt = None,
     yes: Annotated[bool, typer.Option("--yes", help="Confirm running DB queries")] = False,
     as_json: JsonOpt = False,
 ) -> None:
@@ -365,6 +385,7 @@ def estimate(
         )
     cfg = _cfg(config, model, explore, profile, port, out_dir)
     _wh(cfg, max_scan_gb, sizing_window_days)
+    _freq(cfg, build_frequency, as_json)
     info = _guard(
         as_json,
         pipeline.estimate,
@@ -480,6 +501,43 @@ def run(
 
 
 @app.command()
+def validate(
+    config: ConfigOpt = None,
+    model: ModelOpt = None,
+    explore: ExploreOpt = None,
+    profile: ProfileOpt = None,
+    port: PortOpt = None,
+    out_dir: OutOpt = None,
+    dev: Annotated[
+        bool,
+        typer.Option(
+            "--dev/--production",
+            help="Generate SQL in the dev workspace (reuses the token via --token-file) or "
+            "against production LookML",
+        ),
+    ] = True,
+    per_table: Annotated[
+        int, typer.Option(help="Example + representative queries checked per table (each)")
+    ] = 3,
+    as_json: JsonOpt = False,
+) -> None:
+    """Check that Looker picks each planned table: generates SQL only (no warehouse
+    queries) and reads its aggregate-awareness comments. Writes validate.json and a
+    Validation section in agg_plan.md."""
+    cfg = _cfg(config, model, explore, profile, port, out_dir)
+    if dev:
+        # The session workspace only sticks if every looker-cli call reuses one token.
+        cfg.looker.token_file = True
+    info = _guard(as_json, pipeline.validate, cfg, _client(cfg), dev, per_table, _log)
+    human = "\n".join(
+        [f"workspace={info['workspace']} queries={info['queries']} (no warehouse queries)"]
+        + [f"  {t['verdict']:<9} {t['name']} {t['counts']}" for t in info["tables"]]
+        + ([f"note: {info['note']}"] if info.get("note") else [])
+    )
+    _emit(as_json, {"ok": True, **info}, human)
+
+
+@app.command()
 def schema() -> None:
     """Print the JSON Schema of agg_plan.json."""
     typer.echo(json.dumps(Plan.model_json_schema(), indent=2))
@@ -526,12 +584,16 @@ def _plan_summary(plan: Plan, cfg: Config) -> dict:
                 "marginal_db_runs": t.marginal_coverage.db_runs,
                 "marginal_db_runtime_s": round(t.marginal_coverage.db_runtime_s, 2),
                 "est_rows": t.est_rows,
+                "runs_per_day": t.runs_per_day,
+                "low_usage": t.low_usage,
+                "net_bytes": t.cost.net_bytes if t.cost else None,
                 "timezone": t.timezone,
                 "match_confidence": t.match_confidence,
                 "confidence_reasons": t.confidence_reasons,
             }
             for t in plan.aggregate_tables
         ],
+        "cost_summary": plan.cost_summary.model_dump() if plan.cost_summary else None,
         "approx_opportunities": len(plan.approx_opportunities),
         "uncovered_top_shapes": len(plan.uncovered_top_shapes),
     }

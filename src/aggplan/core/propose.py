@@ -15,21 +15,26 @@ from aggplan.core import rules
 from aggplan.core.classify import ExploreMeta
 from aggplan.core.coverage import TableSpec, covers, query_time_bearing
 from aggplan.core.domains import slug
-from aggplan.core.estimate import spec_key
+from aggplan.core.estimate import build_key, spec_key
 from aggplan.core.shapes import USER_TIMEZONE, Excluded, Shape
 from aggplan.core.timeframes import coarsest_common_source, finer_than, spine_rank
+from aggplan.core.warehouse import partition_date
 from aggplan.models import (
     AggTable,
     ApproxOpportunity,
+    CostSummary,
     Coverage,
     ExcludedGroup,
     Materialization,
     NearMiss,
     Plan,
     Summary,
+    TableCost,
     TimezoneShare,
     UncoveredShape,
 )
+
+GB_BYTES = 1024**3
 
 _RELATIVE_RE = re.compile(
     r"(\b\d+\s+(second|minute|hour|day|week|month|quarter|year|fiscal)s?\b)|"
@@ -326,15 +331,18 @@ def _name(t: TableSpec, explore: str, meta: ExploreMeta, used: set[str], shapes_
         else:
             fslug = "exact"
         parts = [explore, t.domain, grain, f"scoped_{fslug}"]
-    if t.timezone and t.time_bearing(meta):
-        # Per-timezone copies must be told apart: suffix the named timezone.
-        parts.append("tz_" + slug(t.timezone.split("/")[-1], 20))
+    # Per-timezone copies must be told apart: suffix the named timezone (kept even
+    # when the rest of the name is truncated).
+    tz_sfx = (
+        "__tz_" + slug(t.timezone.split("/")[-1], 20) if t.timezone and t.time_bearing(meta) else ""
+    )
     if slug(t.domain) == slug(explore):
         parts.pop(1)
     base = "__".join(slug(p, 60) for p in parts)
-    if len(base) > 64:
-        h = hashlib.sha1(base.encode()).hexdigest()[:6]
-        base = base[:57].rstrip("_") + "_" + h
+    if len(base) + len(tz_sfx) > 64:
+        h = hashlib.sha1((base + tz_sfx).encode()).hexdigest()[:6]
+        base = base[: 57 - len(tz_sfx)].rstrip("_") + "_" + h
+    base += tz_sfx
     name, i = base, 2
     while name in used:
         name = f"{base[:60]}_{i}"
@@ -598,8 +606,12 @@ def build_plan(
     tz_distribution: list[dict] | None = None,
     window: dict | None = None,
     near_misses: list[Shape] | None = None,
+    costs: dict | None = None,
 ) -> Plan:
     warehouse = warehouse or {}
+    window = window or {}
+    window_days = window.get("window_days")
+    costs = costs or {}
     sampled = sampled or set()
     cards = dict(cards or {})
     est_rows = est_rows or {}
@@ -645,6 +657,7 @@ def build_plan(
         cov, marg, sup = Coverage(), Coverage(), Coverage()
         seen_s, seen_m, seen_x = set(), set(), set()
         examples = []
+        marg_units: list = []
         reasons: set[str] = set()
         sup_units = set()
         for s, vi, v in _units(shapes):
@@ -669,6 +682,7 @@ def build_plan(
             if not excluded_strict and u not in covered_units:
                 _cov_add(marg, s, v, s.shape_id not in seen_m)
                 seen_m.add(s.shape_id)
+                marg_units.append((s, v))
             if len(examples) < 5:
                 examples.extend(v.query_ids[:1])
         if not excluded_strict:
@@ -719,6 +733,15 @@ def build_plan(
                 )
                 + "): run `aggplan estimate --yes` to trim the highest-cardinality dimension."
             )
+        rpd = round(marg.db_runs / window_days, 2) if window_days else None
+        low = rpd is not None and rpd < cfg.thresholds.min_runs_per_day
+        if low:
+            notes.append(
+                f"Low usage: adds ~{rpd:g} DB runs/day (< thresholds.min_runs_per_day = "
+                f"{cfg.thresholds.min_runs_per_day:g}); consider skipping it or a rarely "
+                "firing datagroup."
+            )
+        tcost = _table_cost(t, est, mat, meta, cfg, warehouse, marg_units, costs, window_days)
         rf = round(base_rows / est, 1) if (base_rows and est) else None
         if rf is not None and t.kind == "scoped" and rf < cfg.thresholds.min_reduction_factor:
             notes.append(
@@ -739,6 +762,12 @@ def build_plan(
                 coverage=cov,
                 marginal_coverage=marg,
                 superset_coverage=sup,
+                runs_per_day=rpd,
+                avg_db_runtime_s=round(marg.db_runtime_s / marg.db_runs, 2)
+                if marg.db_runs
+                else None,
+                low_usage=low,
+                cost=tcost,
                 match_confidence="needs_dev_check" if reasons else "high",
                 confidence_reasons=sorted(reasons),
                 est_rows=est,
@@ -751,8 +780,18 @@ def build_plan(
         )
 
     weights = {(s.shape_id, vi): v for s, vi, v in _units(shapes)}
+    weights_by_unit = weights
     cov_runs = sum(weights[u].runs_db for u in covered_units)
     cov_rt = sum(weights[u].runtime_db for u in covered_units)
+    running: set = set()
+    for t, at in zip(chosen, tables, strict=True):
+        if not _access_excluded(t, meta):
+            running |= unit_cov[id(t)]
+        rr = sum(weights_by_unit[u].runs_db for u in running)
+        rt = sum(weights_by_unit[u].runtime_db for u in running)
+        at.cumulative_db_runs_pct = round(100.0 * rr / total_db_runs, 1) if total_db_runs else 0.0
+        tot = totals.get("db_runtime_s") or 0.0
+        at.cumulative_db_runtime_pct = round(100.0 * rt / tot, 1) if tot else 0.0
     opt = covered_units | optimistic_units
     opt_runs = sum(weights[u].runs_db for u in opt)
     opt_rt = sum(weights[u].runtime_db for u in opt)
@@ -776,7 +815,6 @@ def build_plan(
         else 0.0,
         optimistic_covered_db_runtime_pct=round(100.0 * opt_rt / tot_rt, 1) if tot_rt else 0.0,
     )
-    window = window or {}
 
     return Plan(
         model=cfg.model or meta.model or "",
@@ -809,7 +847,106 @@ def build_plan(
         ),
         excluded=_excluded_groups(excluded),
         nearest_misses=_near_misses(near_misses or [], use_runtime),
+        cost_summary=_cost_summary(tables, costs, cfg, window_days),
     )
+
+
+BQ_MIN_BYTES = 10 * 1024**2  # BigQuery on-demand bills at least 10 MB per table read
+
+
+def builds_per_window(freq: str, days: float) -> float:
+    return {"hourly": 24.0 * days, "daily": float(days), "weekly": days / 7.0, "static": 1.0}.get(
+        freq, float(days)
+    )
+
+
+def _row_width(t: TableSpec, meta: ExploreMeta) -> int:
+    w = 0
+    for d in t.dims:
+        f = meta.get(d)
+        w += 32 if (f and (f.type or "string") == "string") else 8
+    return w + 8 * len(t.measures)
+
+
+def _table_cost(t, est, mat, meta, cfg: Config, wh: dict, marg_units, costs, window_days):
+    if not costs.get("supported"):
+        return None
+    shape_bytes = costs.get("shape_bytes") or {}
+    build_bytes = costs.get("build_bytes") or {}
+    c = TableCost()
+    notes = []
+    priced = [(s, v) for s, v in marg_units if s.shape_id in shape_bytes]
+    c.priced_db_runs = sum(v.runs_db for _, v in priced)
+    c.unpriced_db_runs = sum(v.runs_db for _, v in marg_units) - c.priced_db_runs
+    if c.priced_db_runs:
+        before_total = sum(shape_bytes[s.shape_id] * v.runs_db for s, v in priced)
+        c.bytes_per_run_before = int(before_total / c.priced_db_runs)
+    if est is not None:
+        after = est * _row_width(t, meta)
+        c.bytes_per_run_after = (
+            max(after, BQ_MIN_BYTES) if meta.dialect and "bigquery" in (meta.dialect) else after
+        )
+    if c.bytes_per_run_before is not None and c.bytes_per_run_after is not None:
+        c.query_bytes_avoided = sum(
+            max(shape_bytes[s.shape_id] - c.bytes_per_run_after, 0) * v.runs_db for s, v in priced
+        )
+    full = build_bytes.get(build_key(t.dims, t.measures, t.filters))
+    days = window_days or cfg.ingest.days
+    freq = cfg.warehouse.build_frequency
+    first = partition_date(wh.get("first_partition"))
+    last = partition_date(wh.get("last_partition"))
+    if _static_filters(t, meta, last):
+        # Closed past range: the materialization advice is to build it once.
+        freq = "static"
+        notes.append("closed past-range filters: costed as a single build")
+    if full is not None:
+        c.build_bytes_full = int(full)
+        builds = builds_per_window(freq, days)
+        c.builds_per_window = round(builds, 2)
+        span = ((last - first).days + 1) if (first and last) else None
+        if mat.increment_key and span and freq != "static":
+            g = grain_days((meta.time_info(mat.increment_key) or (None, "date"))[1])
+            window_frac = min(1.0, ((mat.increment_offset or 0) + 1) * g / span)
+            c.build_bytes_incremental = int(full * window_frac)
+            c.build_bytes = int(full + max(builds - 1, 0) * c.build_bytes_incremental)
+        else:
+            c.build_bytes = int(full * builds)
+        runs = sum(v.runs_db for _, v in marg_units)
+        c.runs_per_build = round(runs / builds, 2) if builds else None
+        if c.query_bytes_avoided is not None:
+            c.net_bytes = int(c.query_bytes_avoided - c.build_bytes)
+            per_run = c.query_bytes_avoided / c.priced_db_runs if c.priced_db_runs else 0
+            if per_run > 0:
+                c.payback_runs_per_build = math.ceil((c.build_bytes / builds) / per_run)
+    if c.unpriced_db_runs:
+        notes.append(f"{c.unpriced_db_runs} DB runs unpriced (re-run `aggplan estimate`)")
+    if full is None:
+        notes.append("build not priced")
+    if window_days is None:
+        notes.append(f"window unknown (file input): assumed {days} days")
+    c.note = "; ".join(notes)
+    return c
+
+
+def _cost_summary(
+    tables: list[AggTable], costs: dict, cfg: Config, window_days
+) -> CostSummary | None:
+    if not costs:
+        return None
+    s = CostSummary(
+        supported=bool(costs.get("supported")),
+        window_days=window_days or cfg.ingest.days,
+        build_frequency=cfg.warehouse.build_frequency,
+        dry_runs=int(costs.get("dry_runs") or 0),
+        note=costs.get("note") or "",
+    )
+    for t in tables:
+        if t.cost is None:
+            continue
+        s.query_bytes_avoided += t.cost.query_bytes_avoided or 0
+        s.build_bytes += t.cost.build_bytes or 0
+    s.net_bytes = s.query_bytes_avoided - s.build_bytes
+    return s
 
 
 def _near_misses(below: list[Shape], use_runtime: bool, limit: int = 10) -> list[NearMiss]:
@@ -847,6 +984,61 @@ def _partition_filtered(t: TableSpec, meta: ExploreMeta, pf: dict) -> bool:
     return False
 
 
+# Approximate days per timeframe unit (for increment_offset and partition counts).
+GRAIN_DAYS = {
+    "hour": 1 / 24,
+    "time": 1 / 24,
+    "date": 1,
+    "day": 1,
+    "week": 7,
+    "month": 30,
+    "fiscal_month": 30,
+    "quarter": 91,
+    "fiscal_quarter": 91,
+    "year": 365,
+    "fiscal_year": 365,
+}
+_DATE_RE = re.compile(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})")
+
+
+def grain_days(tf: str | None) -> float:
+    if not tf:
+        return 1.0
+    if tf.startswith("minute"):
+        return 1 / 1440
+    return GRAIN_DAYS.get(tf, 1.0)
+
+
+def _closed_range_end(expr: str):
+    """Exclusive end date of an absolute Looker date filter, or None when the range
+    is relative or open-ended ("after ...", "7 days")."""
+    from datetime import date, timedelta
+
+    e = expr.strip().lower()
+    if _RELATIVE_RE.search(e) or "after" in e or "," in e or not e:
+        return None
+    dates = [date(int(y), int(m), int(d)) for y, m, d in _DATE_RE.findall(e)]
+    if not dates:
+        return None
+    if " to " in e or e.startswith("before"):
+        return dates[-1]
+    if len(dates) == 1:
+        return dates[0] + timedelta(days=1)
+    return None
+
+
+def _static_filters(t: TableSpec, meta: ExploreMeta, last) -> bool:
+    """Every baked time filter is an absolute range that ends before the newest
+    partition: the table's data never changes."""
+    if last is None:
+        return False
+    tfs = [v for k, v in t.filters.items() if meta.time_info(k)]
+    if not tfs:
+        return False
+    ends = [_closed_range_end(v) for v in tfs]
+    return all(e is not None and e <= last for e in ends)
+
+
 def _materialization(t, est, meta, cfg: Config, wh: dict, filter_weight, notes) -> Materialization:
     """Suggested materialization (BigQuery partition metadata required)."""
     mat = Materialization()
@@ -866,17 +1058,54 @@ def _materialization(t, est, meta, cfg: Config, wh: dict, filter_weight, notes) 
     part = _partition_dim(t, meta, pf)
     if part is None:
         return mat
-    mat.increment_key = part
-    mat.increment_offset = cfg.warehouse.increment_offset
-    if est is not None and est >= cfg.warehouse.partition_min_rows:
+    tf = (meta.time_info(part) or (None, "date"))[1]
+    gdays = grain_days(tf)
+    first = partition_date(wh.get("first_partition"))
+    last = partition_date(wh.get("last_partition"))
+    if _static_filters(t, meta, last):
+        notes.append(
+            "Baked time filter(s) cover a closed past range that ends before the newest "
+            f"partition ({last}): the table's data never changes, so no increment_key; "
+            "build it once (a rarely firing datagroup is enough)."
+        )
+    else:
+        mat.increment_key = part
+        if cfg.warehouse.increment_offset is not None:
+            mat.increment_offset = cfg.warehouse.increment_offset
+        else:
+            mat.increment_offset = max(math.ceil(cfg.warehouse.late_arrival_days / gdays), 0)
+    span_days = ((last - first).days + 1) if (first and last) else None
+    rows, size = wh.get("total_rows"), wh.get("total_logical_bytes")
+    row_bytes = (size / rows) if (rows and size) else None
+    if est is None or row_bytes is None or not span_days:
+        reason = "size unknown" if est is None else "base table bytes/rows unknown"
+        notes.append(
+            f"No partition_keys/cluster_keys suggested ({reason})"
+            + (
+                f"; increment_key {mat.increment_key} still lets Looker rebuild only recent data."
+                if mat.increment_key
+                else "."
+            )
+        )
+        return mat
+    n_parts = max(span_days / gdays, 1.0)
+    per_part = est * row_bytes / n_parts
+    if per_part >= cfg.warehouse.partition_min_gb * GB_BYTES:
         mat.partition_keys = [part]
         others = [d for d in t.dims if d != part and not meta.time_info(d)]
         mat.cluster_keys = sorted(others, key=lambda d: (-filter_weight.get(d, 0.0), d))[:4]
     else:
-        size = f"{est:,} rows" if est is not None else "size unknown"
         notes.append(
-            f"Small table ({size}): no partition_keys/cluster_keys needed; increment_key "
-            f"{part} still lets Looker rebuild only recent data."
+            f"Small partitions (~{per_part / 1024**2:,.1f} MB per {tf} partition, from {est:,} "
+            "rows x the base table's average row size): no partition_keys/cluster_keys "
+            f"(below warehouse.partition_min_gb = {cfg.warehouse.partition_min_gb:g} GB; "
+            "BigQuery recommends clustering over partitioning for small partitions, and "
+            "Looker can only cluster BigQuery aggregate tables that are partitioned)"
+            + (
+                f". increment_key {mat.increment_key} still lets Looker rebuild only recent data."
+                if mat.increment_key
+                else "."
+            )
         )
     return mat
 
