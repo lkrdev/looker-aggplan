@@ -96,22 +96,23 @@ Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. Probe
 batches are priced by dry run first (`--price-only` only prices them) and stop before running
 if they'd exceed `--max-scan-gb` (default 1 TB). On BigQuery, `enrich` also runs 3 tiny
 `INFORMATION_SCHEMA` queries to read partitioning. `analyze`,
-`propose` and `report` are fully offline. The bundled example used 13 / 12 / 13. Full details
+`propose` and `report` are fully offline. The bundled example used 13 System Activity
+queries, 7 estimate warehouse queries and 44 free cost-model dry runs. Full details
 are in the [CLI reference](docs/cli-reference.md#what-talks-to-looker).
 
 ## Example output
 
 From the bundled `gaming` / `events` example (90 days, BigQuery, 3.65 billion-row base table):
 
-| Distinct queries | Total runs | DB runs / runtime | Covered by 10 tables |
-|---|---|---|---|
-| 152 | 2,557 | 572 / 106,083.9s | 53.0% of runs · 57.8% of runtime |
+| Distinct queries | Total runs | DB runs / runtime | Covered by 10 tables (strict · optimistic) | Net bytes (90 days, daily builds) |
+|---|---|---|---|---|
+| 198 | 2,650 | 572 / 106,083.9s | 42.5% of runs · 47.2% of runtime (44.9% · 50.5%) | 8.8 TB |
 
-| # | Name | Type | Dims | Measures | Filters | Marginal DB runs | Est. rows |
-|---|---|---|---|---|---|---|---|
-| 1 | `events__date__wide` | wide | 4 | 8 | 0 | 108 | 5,130 |
-| 2 | `events__date__scoped_number_of_users` | scoped | 1 | 2 | 2 | 41 | 59 |
-| 3 | `events__date__scoped_average_ad_revenue_per_user` | scoped | 1 | 5 | 2 | 39 | 59 |
+| # | Name | Type | Dims | Measures | Filters | Marginal DB runs | Est. rows | Bytes/run → table | Confidence |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `events__date__wide` | wide | 4 | 8 | 0 | 101 | 5,130 | 23.7 GB → 10.0 MB | needs dev check (ignored_parameter, multi_timezone) |
+| 2 | `events__date__scoped_number_of_new_users` | scoped | 1 | 1 | 3 | 13 | 59 | 52.5 GB → 10.0 MB | needs dev check (ignored_parameter) |
+| 3 | `events__none__scoped_number_of_users` | scoped | 2 | 2 | 4 | 16 | 124 | 58.9 GB → 10.0 MB | needs dev check (ignored_parameter) |
 
 ## Docs
 

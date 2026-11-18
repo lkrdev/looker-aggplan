@@ -2,12 +2,37 @@
   "schema_version": 1,
   "model": "gaming",
   "explore": "events",
-  "generated_at": "2026-11-18T18:04:12+00:00",
+  "generated_at": "2026-11-18T19:07:09+00:00",
   "window_days": 90,
+  "window_start": "2026-08-21",
+  "window_end": "2026-11-19",
   "dialect": "bigquery_standard_sql",
   "query_timezones": [
     "America/Los_Angeles",
     "UTC"
+  ],
+  "timezone_distribution": [
+    {
+      "timezone": "",
+      "queries": 173,
+      "db_runs": 544,
+      "db_runtime_s": 103808.013,
+      "db_runtime_pct": 97.9
+    },
+    {
+      "timezone": "America/Los_Angeles",
+      "queries": 10,
+      "db_runs": 12,
+      "db_runtime_s": 2072.591,
+      "db_runtime_pct": 2.0
+    },
+    {
+      "timezone": "UTC",
+      "queries": 15,
+      "db_runs": 16,
+      "db_runtime_s": 203.341,
+      "db_runtime_pct": 0.2
+    }
   ],
   "required_fields": [
     "events.event_date"
@@ -61,21 +86,26 @@
     "target_coverage": 80.0,
     "max_filter_dim_cardinality": 1000,
     "top_shapes": 5000,
+    "min_runs_per_day": 0.5,
     "effective_min_runs_scoped": 50,
     "effective_min_runtime_scoped_s": 1060.8
   },
   "summary": {
-    "queries": 152,
+    "queries": 198,
     "shapes": 34,
-    "total_runs": 2557,
+    "total_runs": 2650,
     "db_runs": 572,
     "db_runtime_s": 106083.945,
     "eligible_db_runs": 493,
     "eligible_db_runtime_s": 97943.01,
-    "covered_db_runs": 303,
-    "covered_db_runtime_s": 61273.352,
-    "covered_db_runs_pct": 53.0,
-    "covered_db_runtime_pct": 57.8
+    "covered_db_runs": 243,
+    "covered_db_runtime_s": 50062.63,
+    "covered_db_runs_pct": 42.5,
+    "covered_db_runtime_pct": 47.2,
+    "optimistic_covered_db_runs": 257,
+    "optimistic_covered_db_runtime_s": 53564.359,
+    "optimistic_covered_db_runs_pct": 44.9,
+    "optimistic_covered_db_runtime_pct": 50.5
   },
   "aggregate_tables": [
     {
@@ -101,20 +131,53 @@
       ],
       "filters": {},
       "time_grain": "date",
+      "timezone": null,
       "coverage": {
         "shapes": 8,
-        "variants": 16,
-        "runs_total": 631,
-        "db_runs": 108,
-        "db_runtime_s": 15028.246
+        "variants": 11,
+        "runs_total": 609,
+        "db_runs": 101,
+        "db_runtime_s": 14008.5222
       },
       "marginal_coverage": {
         "shapes": 8,
-        "variants": 16,
-        "runs_total": 631,
-        "db_runs": 108,
-        "db_runtime_s": 15028.246
+        "variants": 11,
+        "runs_total": 609,
+        "db_runs": 101,
+        "db_runtime_s": 14008.5222
       },
+      "superset_coverage": {
+        "shapes": 8,
+        "variants": 11,
+        "runs_total": 609,
+        "db_runs": 101,
+        "db_runtime_s": 14008.5222
+      },
+      "runs_per_day": 1.12,
+      "avg_db_runtime_s": 138.7,
+      "cumulative_db_runtime_pct": 13.2,
+      "cumulative_db_runs_pct": 17.7,
+      "low_usage": false,
+      "cost": {
+        "bytes_per_run_before": 25439895847,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 2568370418794,
+        "priced_db_runs": 101,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 193920167378,
+        "build_bytes_incremental": 2841321133,
+        "builds_per_window": 90.0,
+        "build_bytes": 446797748215,
+        "net_bytes": 2121572670579,
+        "runs_per_build": 1.12,
+        "payback_runs_per_build": 1,
+        "note": ""
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter",
+        "multi_timezone"
+      ],
       "est_rows": 5130,
       "est_rows_source": "estimate",
       "reduction_factor": 712435.8,
@@ -125,23 +188,23 @@
         "cluster_keys": []
       },
       "notes": [
-        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
-        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "7 runs / 1,019.7s use other timezones (America/Los_Angeles) and are not covered by this table.",
         "Includes fields required by always_filter/conditionally_filter/access filters: events.event_date",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.return_on_ad_spend, events.total_revenue_after_UA",
-        "Small table (5,130 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
+        "Includes building-block measures events.total_install_spend, events.total_revenue, events.total_revenue_from_paid_users (for number measures events.return_on_ad_spend, events.total_revenue_after_UA)",
+        "Small partitions (~0.0 MB per date partition, from 5,130 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned). increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1242",
         "43",
         "1254",
-        "18672",
-        "4714"
+        "4714",
+        "18673"
       ]
     },
     {
-      "name": "events__date__scoped_number_of_users",
+      "name": "events__date__scoped_number_of_new_users",
       "type": "scoped",
       "domain": "events",
       "priority": 2,
@@ -149,114 +212,86 @@
         "events.event_date"
       ],
       "measures": [
-        "events.number_of_new_users",
-        "events.number_of_users"
+        "events.number_of_new_users"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": "date",
+      "timezone": null,
       "coverage": {
-        "shapes": 3,
-        "variants": 3,
-        "runs_total": 259,
-        "db_runs": 41,
-        "db_runtime_s": 11956.653199999999
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 4361.6457
       },
       "marginal_coverage": {
-        "shapes": 3,
-        "variants": 3,
-        "runs_total": 259,
-        "db_runs": 41,
-        "db_runtime_s": 11956.653199999999
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 4361.6457
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 4361.6457
+      },
+      "runs_per_day": 0.14,
+      "avg_db_runtime_s": 335.51,
+      "cumulative_db_runtime_pct": 17.3,
+      "cumulative_db_runs_pct": 19.9,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56354930852,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 732477786196,
+        "priced_db_runs": 13,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56354930852,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56354930852,
+        "net_bytes": 676122855344,
+        "runs_per_build": 13.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 59,
       "est_rows_source": "estimate",
       "reduction_factor": 61945687.0,
       "materialization": {
-        "increment_key": "events.event_date",
-        "increment_offset": 3,
+        "increment_key": null,
+        "increment_offset": null,
         "partition_keys": [],
         "cluster_keys": []
       },
       "notes": [
-        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
-        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Baked time filter(s) cover a closed past range that ends before the newest partition (2023-03-02): the table's data never changes, so no increment_key; build it once (a rarely firing datagroup is enough).",
+        "Small partitions (~0.0 MB per date partition, from 59 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned).",
+        "Low usage: adds ~0.14 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
-        "1255",
-        "1235",
-        "1236"
-      ]
-    },
-    {
-      "name": "events__date__scoped_average_ad_revenue_per_user",
-      "type": "scoped",
-      "domain": "events",
-      "priority": 3,
-      "dimensions": [
-        "events.event_date"
-      ],
-      "measures": [
-        "events.average_ad_revenue_per_user",
-        "events.average_iap_revenue_per_user",
-        "events.number_of_users",
-        "events.total_ad_revenue",
-        "events.total_iap_revenue"
-      ],
-      "filters": {
-        "events.event_date": "2023/01/01 to 2023/03/01",
-        "events.game_name": "Lookerwood Farm"
-      },
-      "time_grain": "date",
-      "coverage": {
-        "shapes": 5,
-        "variants": 5,
-        "runs_total": 309,
-        "db_runs": 66,
-        "db_runtime_s": 12154.947199999999
-      },
-      "marginal_coverage": {
-        "shapes": 3,
-        "variants": 3,
-        "runs_total": 99,
-        "db_runs": 39,
-        "db_runtime_s": 6689.2696
-      },
-      "est_rows": 59,
-      "est_rows_source": "estimate",
-      "reduction_factor": 61945687.0,
-      "materialization": {
-        "increment_key": "events.event_date",
-        "increment_offset": 3,
-        "partition_keys": [],
-        "cluster_keys": []
-      },
-      "notes": [
-        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
-        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user",
-        "Small table (59 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
-      ],
-      "example_query_ids": [
-        "1236",
-        "4723",
-        "4721",
-        "4713",
-        "1254"
+        "1255"
       ]
     },
     {
       "name": "events__none__scoped_number_of_users",
       "type": "scoped",
       "domain": "events",
-      "priority": 4,
+      "priority": 3,
       "dimensions": [
         "events.install_source",
         "events.retention_day"
@@ -266,11 +301,13 @@
         "events.number_of_users"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm",
         "events.retention_day": "<=30"
       },
       "time_grain": null,
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -285,6 +322,37 @@
         "db_runs": 16,
         "db_runtime_s": 4239.8351
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 4239.8351
+      },
+      "runs_per_day": 0.18,
+      "avg_db_runtime_s": 264.99,
+      "cumulative_db_runtime_pct": 21.3,
+      "cumulative_db_runs_pct": 22.7,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 63191872424,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 1010902186624,
+        "priced_db_runs": 16,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 63191872424,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 63191872424,
+        "net_bytes": 947710314200,
+        "runs_per_build": 16.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 124,
       "est_rows_source": "estimate",
       "reduction_factor": 29474157.5,
@@ -295,11 +363,99 @@
         "cluster_keys": []
       },
       "notes": [
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present."
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Low usage: adds ~0.18 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1246"
+      ]
+    },
+    {
+      "name": "events__date__scoped_number_of_users",
+      "type": "scoped",
+      "domain": "events",
+      "priority": 4,
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.number_of_users"
+      ],
+      "filters": {
+        "events.drill_by": "device^_platform",
+        "events.event_date": "2023/01/01 to 2023/03/01",
+        "events.game_name": "Lookerwood Farm"
+      },
+      "time_grain": "date",
+      "timezone": null,
+      "coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 86,
+        "db_runs": 14,
+        "db_runtime_s": 4093.2787999999996
+      },
+      "marginal_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 86,
+        "db_runs": 14,
+        "db_runtime_s": 4093.2787999999996
+      },
+      "superset_coverage": {
+        "shapes": 3,
+        "variants": 3,
+        "runs_total": 259,
+        "db_runs": 41,
+        "db_runtime_s": 11956.653199999999
+      },
+      "runs_per_day": 0.16,
+      "avg_db_runtime_s": 292.38,
+      "cumulative_db_runtime_pct": 25.2,
+      "cumulative_db_runs_pct": 25.2,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56354930852,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 788822231288,
+        "priced_db_runs": 14,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56354930852,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56354930852,
+        "net_bytes": 732467300436,
+        "runs_per_build": 14.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "exact_measure_subset",
+        "ignored_parameter"
+      ],
+      "est_rows": 59,
+      "est_rows_source": "estimate",
+      "reduction_factor": 61945687.0,
+      "materialization": {
+        "increment_key": null,
+        "increment_offset": null,
+        "partition_keys": [],
+        "cluster_keys": []
+      },
+      "notes": [
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Baked time filter(s) cover a closed past range that ends before the newest partition (2023-03-02): the table's data never changes, so no increment_key; build it once (a rarely firing datagroup is enough).",
+        "Small partitions (~0.0 MB per date partition, from 59 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned).",
+        "Low usage: adds ~0.16 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
+      ],
+      "example_query_ids": [
+        "1235"
       ]
     },
     {
@@ -314,10 +470,12 @@
         "events.d14_retention_rate"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": null,
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -332,6 +490,37 @@
         "db_runs": 16,
         "db_runtime_s": 4077.3662999999997
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 4077.3662999999997
+      },
+      "runs_per_day": 0.18,
+      "avg_db_runtime_s": 254.84,
+      "cumulative_db_runtime_pct": 29.0,
+      "cumulative_db_runs_pct": 28.0,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56354930852,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 901511121472,
+        "priced_db_runs": 16,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56354930852,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56354930852,
+        "net_bytes": 845156190620,
+        "runs_per_build": 16.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
@@ -342,9 +531,11 @@
         "cluster_keys": []
       },
       "notes": [
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.d14_retention_rate"
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures events.d14_eligible_users, events.d14_retained_users (for number measures events.d14_retention_rate)",
+        "Low usage: adds ~0.18 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1385"
@@ -366,11 +557,13 @@
         "events.total_iap_revenue"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm",
         "events.retention_day": "<=30"
       },
       "time_grain": null,
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -385,6 +578,37 @@
         "db_runs": 16,
         "db_runtime_s": 3950.3836
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3950.3836
+      },
+      "runs_per_day": 0.18,
+      "avg_db_runtime_s": 246.9,
+      "cumulative_db_runtime_pct": 32.7,
+      "cumulative_db_runs_pct": 30.8,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56997994772,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 911800144192,
+        "priced_db_runs": 16,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56997994772,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56997994772,
+        "net_bytes": 854802149420,
+        "runs_per_build": 16.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 31,
       "est_rows_source": "estimate",
       "reduction_factor": 117896630.1,
@@ -395,9 +619,11 @@
         "cluster_keys": []
       },
       "notes": [
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.average_ad_revenue_per_user, events.average_iap_revenue_per_user"
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures events.number_of_users, events.total_ad_revenue, events.total_iap_revenue (for number measures events.average_ad_revenue_per_user, events.average_iap_revenue_per_user)",
+        "Low usage: adds ~0.18 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1252"
@@ -415,10 +641,12 @@
         "events.d1_retention_rate"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": null,
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -433,6 +661,37 @@
         "db_runs": 16,
         "db_runtime_s": 3865.9521
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 87,
+        "db_runs": 16,
+        "db_runtime_s": 3865.9521
+      },
+      "runs_per_day": 0.18,
+      "avg_db_runtime_s": 241.62,
+      "cumulative_db_runtime_pct": 36.4,
+      "cumulative_db_runs_pct": 33.6,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56354930852,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 901511121472,
+        "priced_db_runs": 16,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56354930852,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56354930852,
+        "net_bytes": 845156190620,
+        "runs_per_build": 16.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
@@ -443,9 +702,11 @@
         "cluster_keys": []
       },
       "notes": [
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.d1_retention_rate"
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures events.d1_eligible_users, events.d1_retained_users (for number measures events.d1_retention_rate)",
+        "Low usage: adds ~0.18 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1384"
@@ -468,10 +729,12 @@
         "events.d7_retention_rate"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": "date",
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -486,6 +749,37 @@
         "db_runs": 16,
         "db_runtime_s": 3859.0434
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 16,
+        "db_runtime_s": 3859.0434
+      },
+      "runs_per_day": 0.18,
+      "avg_db_runtime_s": 241.19,
+      "cumulative_db_runtime_pct": 40.0,
+      "cumulative_db_runs_pct": 36.4,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 56354930852,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 901511121472,
+        "priced_db_runs": 16,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 56354930852,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 56354930852,
+        "net_bytes": 845156190620,
+        "runs_per_build": 16.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 271,
       "est_rows_source": "estimate",
       "reduction_factor": 13486330.4,
@@ -496,11 +790,11 @@
         "cluster_keys": []
       },
       "notes": [
-        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
-        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.d1_retention_rate, events.d7_retention_rate"
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures events.d1_eligible_users, events.d1_retained_users, events.d7_eligible_users, events.d7_retained_users (for number measures events.d1_retention_rate, events.d7_retention_rate)",
+        "Low usage: adds ~0.18 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1386"
@@ -518,10 +812,12 @@
         "events.percent_spenders"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": null,
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -536,6 +832,37 @@
         "db_runs": 22,
         "db_runtime_s": 3844.7055
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 120,
+        "db_runs": 22,
+        "db_runtime_s": 3844.7055
+      },
+      "runs_per_day": 0.24,
+      "avg_db_runtime_s": 174.76,
+      "cumulative_db_runtime_pct": 43.6,
+      "cumulative_db_runs_pct": 40.2,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 50336562084,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 1107173679128,
+        "priced_db_runs": 22,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 50336562084,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 50336562084,
+        "net_bytes": 1056837117044,
+        "runs_per_build": 22.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 1,
       "est_rows_source": "estimate",
       "reduction_factor": 3654795534.0,
@@ -546,16 +873,18 @@
         "cluster_keys": []
       },
       "notes": [
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Includes building-block measures for number measures: events.percent_spenders"
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Includes building-block measures events.number_of_spenders, events.number_of_users (for number measures events.percent_spenders)",
+        "Low usage: adds ~0.24 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1253"
       ]
     },
     {
-      "name": "events__date__scoped_number_of_new_users",
+      "name": "events__date__scoped_number_of_new_users_2",
       "type": "scoped",
       "domain": "events",
       "priority": 10,
@@ -567,10 +896,12 @@
         "events.number_of_new_users"
       ],
       "filters": {
+        "events.drill_by": "device^_platform",
         "events.event_date": "2023/01/01 to 2023/03/01",
         "events.game_name": "Lookerwood Farm"
       },
       "time_grain": "date",
+      "timezone": null,
       "coverage": {
         "shapes": 1,
         "variants": 1,
@@ -585,21 +916,53 @@
         "db_runs": 13,
         "db_runtime_s": 3761.8975
       },
+      "superset_coverage": {
+        "shapes": 1,
+        "variants": 1,
+        "runs_total": 83,
+        "db_runs": 13,
+        "db_runtime_s": 3761.8975
+      },
+      "runs_per_day": 0.14,
+      "avg_db_runtime_s": 289.38,
+      "cumulative_db_runtime_pct": 47.2,
+      "cumulative_db_runs_pct": 42.5,
+      "low_usage": true,
+      "cost": {
+        "bytes_per_run_before": 63191872424,
+        "bytes_per_run_after": 10485760,
+        "query_bytes_avoided": 821358026632,
+        "priced_db_runs": 13,
+        "unpriced_db_runs": 0,
+        "build_bytes_full": 63191872424,
+        "build_bytes_incremental": null,
+        "builds_per_window": 1.0,
+        "build_bytes": 63191872424,
+        "net_bytes": 758166154208,
+        "runs_per_build": 13.0,
+        "payback_runs_per_build": 2,
+        "note": "closed past-range filters: costed as a single build"
+      },
+      "match_confidence": "needs_dev_check",
+      "confidence_reasons": [
+        "ignored_parameter"
+      ],
       "est_rows": 118,
       "est_rows_source": "estimate",
       "reduction_factor": 30972843.5,
       "materialization": {
-        "increment_key": "events.event_date",
-        "increment_offset": 3,
+        "increment_key": null,
+        "increment_offset": null,
         "partition_keys": [],
         "cluster_keys": []
       },
       "notes": [
-        "Time dimensions: set the aggregate table timezone to match queries (America/Los_Angeles, UTC).",
-        "Queries use several timezones (America/Los_Angeles, UTC); an aggregate table only matches queries in its own timezone. Standardize or add per-timezone tables.",
-        "Exact-match measures: Looker only uses this table when a query's dimensions and filters match it exactly.",
-        "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
-        "Small table (118 rows): no partition_keys/cluster_keys needed; increment_key events.event_date still lets Looker rebuild only recent data."
+        "Timezone: leave `timezone` unset (these queries run in the connection's default query time zone).",
+        "Exact-match measures: Looker only uses this table when a query's dimensions, measures, filters and timezone match it exactly.",
+        "Queries also pass parameter(s) events.drill_by that none of their fields read (their observed values are baked into the filters); confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
+        "Baked time filter(s) cover a closed past range that ends before the newest partition (2023-03-02): the table's data never changes, so no increment_key; build it once (a rarely firing datagroup is enough).",
+        "Small partitions (~0.0 MB per date partition, from 118 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned).",
+        "Low usage: adds ~0.14 DB runs/day (< thresholds.min_runs_per_day = 0.5); consider skipping it or a rarely firing datagroup."
       ],
       "example_query_ids": [
         "1245"
@@ -607,6 +970,13 @@
     }
   ],
   "approx_opportunities": [
+    {
+      "measure": "events.number_of_users",
+      "measure_type": "count_distinct",
+      "db_runs": 89,
+      "db_runtime_s": 16755.535,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_users would let wide tables roll it up (~2% error), covering up to 89 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
     {
       "measure": "events.number_of_new_users",
       "measure_type": "count_distinct",
@@ -620,13 +990,6 @@
       "db_runs": 63,
       "db_runtime_s": 11307.7,
       "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_spenders would let wide tables roll it up (~2% error), covering up to 63 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
-    },
-    {
-      "measure": "events.number_of_users",
-      "measure_type": "count_distinct",
-      "db_runs": 36,
-      "db_runtime_s": 6564.537,
-      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_users would let wide tables roll it up (~2% error), covering up to 36 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
     },
     {
       "measure": "events.d7_eligible_users",
@@ -664,6 +1027,23 @@
       "measure_class": "exact",
       "db_runs": 16,
       "db_runtime_s": 3739.997,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sa6e942fbab",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_users"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 15,
+      "db_runtime_s": 3714.481,
       "reason": "exact-match; not selected within max_tables / target_coverage"
     },
     {
@@ -755,6 +1135,23 @@
       "reason": "exact-match; not selected within max_tables / target_coverage"
     },
     {
+      "shape_id": "s0c674f9899",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_iap_revenue_per_user"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2599.333,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
       "shape_id": "seb1a432616",
       "dimensions": [],
       "measures": [
@@ -789,6 +1186,41 @@
       "measure_class": "exact",
       "db_runs": 13,
       "db_runtime_s": 2438.814,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "s78ca99e160",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_ad_revenue_per_user"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2413.048,
+      "reason": "exact-match; not selected within max_tables / target_coverage"
+    },
+    {
+      "shape_id": "sa9ec2494c6",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.average_ad_revenue_per_user",
+        "events.average_iap_revenue_per_user"
+      ],
+      "filter_fields": [
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 14,
+      "db_runtime_s": 2404.343,
       "reason": "exact-match; not selected within max_tables / target_coverage"
     },
     {
@@ -842,72 +1274,6 @@
       "db_runs": 11,
       "db_runtime_s": 1905.671,
       "reason": "exact-match; not selected within max_tables / target_coverage"
-    },
-    {
-      "shape_id": "s9553738764",
-      "dimensions": [],
-      "measures": [
-        "events.number_of_ads_shown",
-        "events.total_ad_revenue"
-      ],
-      "filter_fields": [
-        "events.event_date",
-        "events.game_name"
-      ],
-      "measure_class": "exact",
-      "db_runs": 11,
-      "db_runtime_s": 1695.993,
-      "reason": "exact-match; not selected within max_tables / target_coverage"
-    },
-    {
-      "shape_id": "s3bfcd35b49",
-      "dimensions": [
-        "events.country"
-      ],
-      "measures": [
-        "events.number_of_ads_shown",
-        "events.total_ad_revenue"
-      ],
-      "filter_fields": [
-        "events.event_date",
-        "events.game_name"
-      ],
-      "measure_class": "exact",
-      "db_runs": 11,
-      "db_runtime_s": 1544.343,
-      "reason": "exact-match; not selected within max_tables / target_coverage"
-    },
-    {
-      "shape_id": "s7da8b79bf9",
-      "dimensions": [],
-      "measures": [
-        "events.percent_spenders"
-      ],
-      "filter_fields": [
-        "events.event_date",
-        "events.game_name"
-      ],
-      "measure_class": "exact",
-      "db_runs": 2,
-      "db_runtime_s": 408.599,
-      "reason": "exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime)"
-    },
-    {
-      "shape_id": "s0c674f9899",
-      "dimensions": [
-        "events.event_date"
-      ],
-      "measures": [
-        "events.average_iap_revenue_per_user"
-      ],
-      "filter_fields": [
-        "events.event_date",
-        "events.game_name"
-      ],
-      "measure_class": "exact",
-      "db_runs": 1,
-      "db_runtime_s": 332.525,
-      "reason": "exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime)"
     }
   ],
   "excluded": [
@@ -949,12 +1315,228 @@
     },
     {
       "reason": "dimension_only",
-      "queries": 1,
+      "queries": 44,
       "db_runs": 0,
       "db_runtime_s": 0.0,
       "examples": [
-        "143717"
+        "143717",
+        "145921",
+        "145923",
+        "145925",
+        "145927"
       ]
+    },
+    {
+      "reason": "detail_level",
+      "queries": 3,
+      "db_runs": 0,
+      "db_runtime_s": 0.0,
+      "examples": [
+        "145943 (events.unique_event_id)",
+        "145967 (events.unique_event_id)",
+        "145988 (user_facts.user_id)"
+      ]
+    }
+  ],
+  "cost_summary": {
+    "supported": true,
+    "window_days": 90,
+    "build_frequency": "daily",
+    "query_bytes_avoided": 10645437837270,
+    "build_bytes": 962290704179,
+    "net_bytes": 9683147133091,
+    "dry_runs": 44,
+    "note": "44 dry runs (free, no data scanned): 10 table builds, 34 representative queries (one per shape, heaviest variant)"
+  },
+  "validation": null,
+  "nearest_misses": [
+    {
+      "shape_id": "s0cd71016a3",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_users"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 4,
+      "db_runtime_s": 382.081,
+      "min_runs_any_to_admit": 4
+    },
+    {
+      "shape_id": "s15f3c07546",
+      "dimensions": [
+        "events.user_first_seen_date"
+      ],
+      "measures": [
+        "events.d1_retention_rate",
+        "events.d7_retention_rate"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 367.649,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "s35aef32fc1",
+      "dimensions": [
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.average_ad_revenue_per_user",
+        "events.average_iap_revenue_per_user"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name",
+        "events.retention_day"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 365.971,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "s93c7083e51",
+      "dimensions": [],
+      "measures": [
+        "events.d1_retention_rate"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 364.959,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "s6c2b3dfa6c",
+      "dimensions": [
+        "events.install_source",
+        "events.retention_day"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.number_of_users"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name",
+        "events.retention_day"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 363.755,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "s1d671eb77a",
+      "dimensions": [
+        "events.install_group"
+      ],
+      "measures": [
+        "events.number_of_new_users"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 355.177,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "sa926838cc3",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_new_users"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 354.259,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "se7645f2541",
+      "dimensions": [
+        "events.device_platform",
+        "events.install_source"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.return_on_ad_spend",
+        "events.total_install_spend",
+        "events.total_revenue"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name",
+        "events.install_group"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 349.984,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "sfb5aa764ba",
+      "dimensions": [],
+      "measures": [
+        "events.d14_retention_rate"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 341.676,
+      "min_runs_any_to_admit": 2
+    },
+    {
+      "shape_id": "s60eca6ac37",
+      "dimensions": [
+        "events.event_date"
+      ],
+      "measures": [
+        "events.number_of_new_users",
+        "events.number_of_users"
+      ],
+      "filter_fields": [
+        "events.device_platform",
+        "events.event_date",
+        "events.game_name"
+      ],
+      "measure_class": "exact",
+      "db_runs": 2,
+      "db_runtime_s": 339.421,
+      "min_runs_any_to_admit": 2
     }
   ]
 }
