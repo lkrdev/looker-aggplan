@@ -2,7 +2,7 @@
   "schema_version": 1,
   "model": "gaming",
   "explore": "events",
-  "generated_at": "2026-11-18T19:07:09+00:00",
+  "generated_at": "2026-11-18T19:41:31+00:00",
   "window_days": 90,
   "window_start": "2026-08-21",
   "window_end": "2026-11-19",
@@ -14,7 +14,7 @@
   "timezone_distribution": [
     {
       "timezone": "",
-      "queries": 173,
+      "queries": 219,
       "db_runs": 544,
       "db_runtime_s": 103808.013,
       "db_runtime_pct": 97.9
@@ -87,25 +87,26 @@
     "max_filter_dim_cardinality": 1000,
     "top_shapes": 5000,
     "min_runs_per_day": 0.5,
+    "max_serves": 5,
     "effective_min_runs_scoped": 50,
     "effective_min_runtime_scoped_s": 1060.8
   },
   "summary": {
-    "queries": 198,
+    "queries": 244,
     "shapes": 34,
-    "total_runs": 2650,
+    "total_runs": 2719,
     "db_runs": 572,
     "db_runtime_s": 106083.945,
     "eligible_db_runs": 493,
     "eligible_db_runtime_s": 97943.01,
-    "covered_db_runs": 243,
-    "covered_db_runtime_s": 50062.63,
-    "covered_db_runs_pct": 42.5,
-    "covered_db_runtime_pct": 47.2,
-    "optimistic_covered_db_runs": 257,
-    "optimistic_covered_db_runtime_s": 53564.359,
-    "optimistic_covered_db_runs_pct": 44.9,
-    "optimistic_covered_db_runtime_pct": 50.5
+    "covered_db_runs": 276,
+    "covered_db_runtime_s": 55208.636,
+    "covered_db_runs_pct": 48.3,
+    "covered_db_runtime_pct": 52.0,
+    "optimistic_covered_db_runs": 290,
+    "optimistic_covered_db_runtime_s": 58710.365,
+    "optimistic_covered_db_runs_pct": 50.7,
+    "optimistic_covered_db_runtime_pct": 55.3
   },
   "aggregate_tables": [
     {
@@ -114,12 +115,15 @@
       "domain": "events",
       "priority": 1,
       "dimensions": [
+        "events.ad_network",
+        "events.country",
         "events.event_date",
         "events.game_name",
         "events.iap_purchase_tier",
         "events.install_group"
       ],
       "measures": [
+        "events.number_of_ads_shown",
         "events.number_of_iap_purchases",
         "events.return_on_ad_spend",
         "events.total_ad_revenue",
@@ -133,43 +137,96 @@
       "time_grain": "date",
       "timezone": null,
       "coverage": {
-        "shapes": 8,
-        "variants": 11,
-        "runs_total": 609,
-        "db_runs": 101,
-        "db_runtime_s": 14008.5222
+        "shapes": 11,
+        "variants": 17,
+        "runs_total": 725,
+        "db_runs": 134,
+        "db_runtime_s": 19154.5284
       },
       "marginal_coverage": {
-        "shapes": 8,
-        "variants": 11,
-        "runs_total": 609,
-        "db_runs": 101,
-        "db_runtime_s": 14008.5222
+        "shapes": 11,
+        "variants": 17,
+        "runs_total": 725,
+        "db_runs": 134,
+        "db_runtime_s": 19154.5284
       },
       "superset_coverage": {
-        "shapes": 8,
-        "variants": 11,
-        "runs_total": 609,
-        "db_runs": 101,
-        "db_runtime_s": 14008.5222
+        "shapes": 11,
+        "variants": 17,
+        "runs_total": 725,
+        "db_runs": 134,
+        "db_runtime_s": 19154.5284
       },
-      "runs_per_day": 1.12,
-      "avg_db_runtime_s": 138.7,
-      "cumulative_db_runtime_pct": 13.2,
-      "cumulative_db_runs_pct": 17.7,
+      "runs_per_day": 1.49,
+      "avg_db_runtime_s": 142.94,
+      "cumulative_db_runtime_pct": 18.1,
+      "cumulative_db_runs_pct": 23.4,
       "low_usage": false,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "18",
+          "title": "Game Monetization",
+          "queries": 8,
+          "db_runs": 75.0,
+          "db_runtime_s": 10207.8,
+          "marginal_db_runs": 75.0,
+          "marginal_db_runtime_s": 10207.8
+        },
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 5,
+          "db_runs": 52.0,
+          "db_runtime_s": 7890.7,
+          "marginal_db_runs": 52.0,
+          "marginal_db_runtime_s": 7890.7
+        },
+        {
+          "kind": "lookml_dashboard",
+          "id": "gaming::game_monetization",
+          "title": "gaming::game_monetization (LookML dashboard)",
+          "queries": 5,
+          "db_runs": 5.0,
+          "db_runtime_s": 813.9,
+          "marginal_db_runs": 5.0,
+          "marginal_db_runtime_s": 813.9
+        },
+        {
+          "kind": "lookml_dashboard",
+          "id": "gaming::daily_pulse",
+          "title": "gaming::daily_pulse (LookML dashboard)",
+          "queries": 1,
+          "db_runs": 1.0,
+          "db_runtime_s": 212.3,
+          "marginal_db_runs": 1.0,
+          "marginal_db_runtime_s": 212.3
+        },
+        {
+          "kind": "api",
+          "id": "api4",
+          "title": "api4",
+          "queries": 20,
+          "db_runs": 1.0,
+          "db_runtime_s": 29.7,
+          "marginal_db_runs": 1.0,
+          "marginal_db_runtime_s": 29.7
+        }
+      ],
+      "why": "Serves 8 queries on *Game Monetization* (0.83 runs/day) and 5 queries on *Daily Pulse* (0.58 runs/day), plus 3 more source(s); avg 143 s per DB run; replaces ~26.0 GB/run with ~127.6 MB.",
       "cost": {
-        "bytes_per_run_before": 25439895847,
-        "bytes_per_run_after": 10485760,
-        "query_bytes_avoided": 2568370418794,
-        "priced_db_runs": 101,
+        "bytes_per_run_before": 27929536750,
+        "bytes_per_run_after": 133785864,
+        "query_bytes_avoided": 3724630618837,
+        "priced_db_runs": 134,
         "unpriced_db_runs": 0,
-        "build_bytes_full": 193920167378,
-        "build_bytes_incremental": 2841321133,
+        "build_bytes_full": 232003552711,
+        "build_bytes_incremental": 3399319453,
         "builds_per_window": 90.0,
-        "build_bytes": 446797748215,
-        "net_bytes": 2121572670579,
-        "runs_per_build": 1.12,
+        "build_bytes": 534542984028,
+        "net_bytes": 3190087634809,
+        "runs_per_build": 1.49,
         "payback_runs_per_build": 1,
         "note": ""
       },
@@ -178,9 +235,9 @@
         "ignored_parameter",
         "multi_timezone"
       ],
-      "est_rows": 5130,
+      "est_rows": 619379,
       "est_rows_source": "estimate",
-      "reduction_factor": 712435.8,
+      "reduction_factor": 5900.7,
       "materialization": {
         "increment_key": "events.event_date",
         "increment_offset": 3,
@@ -193,13 +250,13 @@
         "Includes fields required by always_filter/conditionally_filter/access filters: events.event_date",
         "Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.",
         "Includes building-block measures events.total_install_spend, events.total_revenue, events.total_revenue_from_paid_users (for number measures events.return_on_ad_spend, events.total_revenue_after_UA)",
-        "Small partitions (~0.0 MB per date partition, from 5,130 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned). increment_key events.event_date still lets Looker rebuild only recent data."
+        "Small partitions (~0.6 MB per date partition, from 619,379 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned). increment_key events.event_date still lets Looker rebuild only recent data."
       ],
       "example_query_ids": [
         "1242",
         "43",
         "1254",
-        "4714",
+        "146105",
         "18673"
       ]
     },
@@ -224,29 +281,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 4361.6457
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 4361.6457
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 4361.6457
       },
       "runs_per_day": 0.14,
       "avg_db_runtime_s": 335.51,
-      "cumulative_db_runtime_pct": 17.3,
-      "cumulative_db_runs_pct": 19.9,
+      "cumulative_db_runtime_pct": 22.2,
+      "cumulative_db_runs_pct": 25.7,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 13.0,
+          "db_runtime_s": 4361.6,
+          "marginal_db_runs": 13.0,
+          "marginal_db_runtime_s": 4361.6
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.14 runs/day); avg 336 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56354930852,
         "bytes_per_run_after": 10485760,
@@ -311,29 +381,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 4239.8351
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 4239.8351
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 4239.8351
       },
       "runs_per_day": 0.18,
       "avg_db_runtime_s": 264.99,
-      "cumulative_db_runtime_pct": 21.3,
-      "cumulative_db_runs_pct": 22.7,
+      "cumulative_db_runtime_pct": 26.2,
+      "cumulative_db_runs_pct": 28.5,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 16.0,
+          "db_runtime_s": 4239.8,
+          "marginal_db_runs": 16.0,
+          "marginal_db_runtime_s": 4239.8
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 265 s per DB run; replaces ~58.9 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 63191872424,
         "bytes_per_run_after": 10485760,
@@ -394,29 +477,52 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 86,
+        "runs_total": 88,
         "db_runs": 14,
         "db_runtime_s": 4093.2787999999996
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 86,
+        "runs_total": 88,
         "db_runs": 14,
         "db_runtime_s": 4093.2787999999996
       },
       "superset_coverage": {
         "shapes": 3,
         "variants": 3,
-        "runs_total": 259,
+        "runs_total": 264,
         "db_runs": 41,
         "db_runtime_s": 11956.653199999999
       },
       "runs_per_day": 0.16,
       "avg_db_runtime_s": 292.38,
-      "cumulative_db_runtime_pct": 25.2,
-      "cumulative_db_runs_pct": 25.2,
+      "cumulative_db_runtime_pct": 30.0,
+      "cumulative_db_runs_pct": 30.9,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 13.0,
+          "db_runtime_s": 4057.9,
+          "marginal_db_runs": 13.0,
+          "marginal_db_runtime_s": 4057.9
+        },
+        {
+          "kind": "api",
+          "id": "api4",
+          "title": "api4",
+          "queries": 2,
+          "db_runs": 1.0,
+          "db_runtime_s": 35.4,
+          "marginal_db_runs": 1.0,
+          "marginal_db_runtime_s": 35.4
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.14 runs/day) and 2 queries on API (api4) (0.011 runs/day); avg 292 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56354930852,
         "bytes_per_run_after": 10485760,
@@ -479,29 +585,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 4077.3662999999997
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 4077.3662999999997
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 4077.3662999999997
       },
       "runs_per_day": 0.18,
       "avg_db_runtime_s": 254.84,
-      "cumulative_db_runtime_pct": 29.0,
-      "cumulative_db_runs_pct": 28.0,
+      "cumulative_db_runtime_pct": 33.9,
+      "cumulative_db_runs_pct": 33.7,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 16.0,
+          "db_runtime_s": 4077.4,
+          "marginal_db_runs": 16.0,
+          "marginal_db_runtime_s": 4077.4
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 255 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56354930852,
         "bytes_per_run_after": 10485760,
@@ -567,29 +686,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3950.3836
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3950.3836
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3950.3836
       },
       "runs_per_day": 0.18,
       "avg_db_runtime_s": 246.9,
-      "cumulative_db_runtime_pct": 32.7,
-      "cumulative_db_runs_pct": 30.8,
+      "cumulative_db_runtime_pct": 37.6,
+      "cumulative_db_runs_pct": 36.5,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 16.0,
+          "db_runtime_s": 3950.4,
+          "marginal_db_runs": 16.0,
+          "marginal_db_runtime_s": 3950.4
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 247 s per DB run; replaces ~53.1 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56997994772,
         "bytes_per_run_after": 10485760,
@@ -650,29 +782,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 3865.9521
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 3865.9521
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 87,
+        "runs_total": 89,
         "db_runs": 16,
         "db_runtime_s": 3865.9521
       },
       "runs_per_day": 0.18,
       "avg_db_runtime_s": 241.62,
-      "cumulative_db_runtime_pct": 36.4,
-      "cumulative_db_runs_pct": 33.6,
+      "cumulative_db_runtime_pct": 41.2,
+      "cumulative_db_runs_pct": 39.3,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 16.0,
+          "db_runtime_s": 3866.0,
+          "marginal_db_runs": 16.0,
+          "marginal_db_runtime_s": 3866.0
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 242 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56354930852,
         "bytes_per_run_after": 10485760,
@@ -738,29 +883,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3859.0434
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3859.0434
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 16,
         "db_runtime_s": 3859.0434
       },
       "runs_per_day": 0.18,
       "avg_db_runtime_s": 241.19,
-      "cumulative_db_runtime_pct": 40.0,
-      "cumulative_db_runs_pct": 36.4,
+      "cumulative_db_runtime_pct": 44.9,
+      "cumulative_db_runs_pct": 42.1,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 16.0,
+          "db_runtime_s": 3859.0,
+          "marginal_db_runs": 16.0,
+          "marginal_db_runtime_s": 3859.0
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 241 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 56354930852,
         "bytes_per_run_after": 10485760,
@@ -821,29 +979,52 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 120,
+        "runs_total": 122,
         "db_runs": 22,
         "db_runtime_s": 3844.7055
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 120,
+        "runs_total": 122,
         "db_runs": 22,
         "db_runtime_s": 3844.7055
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 120,
+        "runs_total": 122,
         "db_runs": 22,
         "db_runtime_s": 3844.7055
       },
       "runs_per_day": 0.24,
       "avg_db_runtime_s": 174.76,
-      "cumulative_db_runtime_pct": 43.6,
-      "cumulative_db_runs_pct": 40.2,
+      "cumulative_db_runtime_pct": 48.5,
+      "cumulative_db_runs_pct": 46.0,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 15.0,
+          "db_runtime_s": 3381.7,
+          "marginal_db_runs": 15.0,
+          "marginal_db_runtime_s": 3381.7
+        },
+        {
+          "kind": "dashboard",
+          "id": "18",
+          "title": "Game Monetization",
+          "queries": 1,
+          "db_runs": 7.0,
+          "db_runtime_s": 463.0,
+          "marginal_db_runs": 7.0,
+          "marginal_db_runtime_s": 463.0
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.17 runs/day) and 1 query on *Game Monetization* (0.078 runs/day); avg 175 s per DB run; replaces ~46.9 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 50336562084,
         "bytes_per_run_after": 10485760,
@@ -905,29 +1086,42 @@
       "coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 3761.8975
       },
       "marginal_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 3761.8975
       },
       "superset_coverage": {
         "shapes": 1,
         "variants": 1,
-        "runs_total": 83,
+        "runs_total": 85,
         "db_runs": 13,
         "db_runtime_s": 3761.8975
       },
       "runs_per_day": 0.14,
       "avg_db_runtime_s": 289.38,
-      "cumulative_db_runtime_pct": 47.2,
-      "cumulative_db_runs_pct": 42.5,
+      "cumulative_db_runtime_pct": 52.0,
+      "cumulative_db_runs_pct": 48.3,
       "low_usage": true,
+      "serves": [
+        {
+          "kind": "dashboard",
+          "id": "19",
+          "title": "Daily Pulse",
+          "queries": 1,
+          "db_runs": 13.0,
+          "db_runtime_s": 3761.9,
+          "marginal_db_runs": 13.0,
+          "marginal_db_runtime_s": 3761.9
+        }
+      ],
+      "why": "Serves 1 query on *Daily Pulse* (0.14 runs/day); avg 289 s per DB run; replaces ~58.9 GB/run with ~10.0 MB.",
       "cost": {
         "bytes_per_run_before": 63191872424,
         "bytes_per_run_after": 10485760,
@@ -992,18 +1186,18 @@
       "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_spenders would let wide tables roll it up (~2% error), covering up to 63 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
     },
     {
-      "measure": "events.d7_eligible_users",
-      "measure_type": "count_distinct",
-      "db_runs": 16,
-      "db_runtime_s": 3739.997,
-      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_eligible_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
-    },
-    {
       "measure": "events.d7_retained_users",
       "measure_type": "count_distinct",
       "db_runs": 16,
       "db_runtime_s": 3739.997,
       "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_retained_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
+    },
+    {
+      "measure": "events.d7_eligible_users",
+      "measure_type": "count_distinct",
+      "db_runs": 16,
+      "db_runtime_s": 3739.997,
+      "message": "bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_eligible_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose."
     },
     {
       "measure": "events.number_of_sesssions",
@@ -1258,28 +1452,25 @@
       "reason": "exact-match; not selected within max_tables / target_coverage"
     },
     {
-      "shape_id": "sb56deadacf",
-      "dimensions": [
-        "events.ad_network"
-      ],
+      "shape_id": "s7da8b79bf9",
+      "dimensions": [],
       "measures": [
-        "events.number_of_ads_shown",
-        "events.total_ad_revenue"
+        "events.percent_spenders"
       ],
       "filter_fields": [
         "events.event_date",
         "events.game_name"
       ],
       "measure_class": "exact",
-      "db_runs": 11,
-      "db_runtime_s": 1905.671,
-      "reason": "exact-match; not selected within max_tables / target_coverage"
+      "db_runs": 2,
+      "db_runtime_s": 408.599,
+      "reason": "exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime)"
     }
   ],
   "excluded": [
     {
       "reason": "below_threshold",
-      "queries": 40,
+      "queries": 41,
       "db_runs": 60,
       "db_runtime_s": 7764.774,
       "examples": [
@@ -1315,7 +1506,7 @@
     },
     {
       "reason": "dimension_only",
-      "queries": 44,
+      "queries": 49,
       "db_runs": 0,
       "db_runtime_s": 0.0,
       "examples": [
@@ -1334,7 +1525,7 @@
       "examples": [
         "145943 (events.unique_event_id)",
         "145967 (events.unique_event_id)",
-        "145988 (user_facts.user_id)"
+        "145988 (session_facts.unique_session_id)"
       ]
     }
   ],
@@ -1342,12 +1533,65 @@
     "supported": true,
     "window_days": 90,
     "build_frequency": "daily",
-    "query_bytes_avoided": 10645437837270,
-    "build_bytes": 962290704179,
-    "net_bytes": 9683147133091,
+    "query_bytes_avoided": 11801698037313,
+    "build_bytes": 1050035939992,
+    "net_bytes": 10751662097321,
     "dry_runs": 44,
     "note": "44 dry runs (free, no data scanned): 10 table builds, 34 representative queries (one per shape, heaviest variant)"
   },
+  "dashboards_affected": [
+    {
+      "id": "19",
+      "kind": "dashboard",
+      "title": "Daily Pulse",
+      "tables": [
+        "events__date__wide",
+        "events__date__scoped_number_of_new_users",
+        "events__none__scoped_number_of_users",
+        "events__date__scoped_number_of_users",
+        "events__none__scoped_d14_retention_rate",
+        "events__none__scoped_average_ad_revenue_per_user",
+        "events__none__scoped_d1_retention_rate",
+        "events__date__scoped_d1_retention_rate",
+        "events__none__scoped_percent_spenders",
+        "events__date__scoped_number_of_new_users_2"
+      ],
+      "covered_db_runs": 186.0,
+      "covered_db_runtime_s": 43446.4
+    },
+    {
+      "id": "18",
+      "kind": "dashboard",
+      "title": "Game Monetization",
+      "tables": [
+        "events__date__wide",
+        "events__none__scoped_percent_spenders"
+      ],
+      "covered_db_runs": 82.0,
+      "covered_db_runtime_s": 10670.8
+    },
+    {
+      "id": "gaming::game_monetization",
+      "kind": "lookml_dashboard",
+      "title": "gaming::game_monetization (LookML dashboard)",
+      "tables": [
+        "events__date__wide"
+      ],
+      "covered_db_runs": 5.0,
+      "covered_db_runtime_s": 813.9
+    },
+    {
+      "id": "gaming::daily_pulse",
+      "kind": "lookml_dashboard",
+      "title": "gaming::daily_pulse (LookML dashboard)",
+      "tables": [
+        "events__date__wide"
+      ],
+      "covered_db_runs": 1.0,
+      "covered_db_runtime_s": 212.3
+    }
+  ],
+  "attribution_note": "",
   "validation": null,
   "nearest_misses": [
     {

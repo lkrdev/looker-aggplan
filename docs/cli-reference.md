@@ -107,14 +107,15 @@ Calls fall into three groups:
 | `analyze`, `propose`, `report`, `schema` | 0 | 0 | 0 |
 
 **Worked example** (the bundled [`gaming` / `events` run](references/examples/gaming_events/README.md),
-90 days, 7-day chunks): `ingest` = 13 System Activity queries (current versions add 13
-sources chunks, so 26). `enrich` ran 3
+90 days, 7-day chunks): `ingest` = 26 System Activity queries (13 history chunks + 13
+sources chunks). `enrich` ran 3
 `INFORMATION_SCHEMA` queries, which also supplied the base row count. The cardinality
 probe came from an earlier run and was reused, because the data is static; its
 `--price-only` dry runs had priced it at 11 queries / 586.25 GB (56.58 GB with
-`--sizing-window-days 30`, about 10× less). `estimate` used 7 warehouse queries (first
-batch priced at 261 GB, about 282 GB scanned in total) plus 44 free cost-model dry runs
-(10 table builds + 34 representative queries).
+`--sizing-window-days 30`, about 10× less). In the latest run, `estimate` used 2 warehouse
+queries (counts from earlier runs in `estimates.json` are reused; about 299 GB scanned in
+total, including a growth size check) plus 44 free cost-model dry runs (10 table builds + 34
+representative queries).
 
 **Sizing and `always_filter`:** every sizing query (probe, base row count and
 `estimate`) replaces the explore's `always_filter` / `conditionally_filter` defaults

@@ -11,6 +11,9 @@ the `looker-cli` binary.
   answers matching queries from small pre-aggregated tables.
 - **Lower warehouse cost.** It targets the queries that actually hit your database.
 - **Data-driven.** Tables are ranked by the real DB runs and runtime they cover.
+- **Tied to your dashboards.** Each recommended table says which dashboards (including
+  LookML dashboards) and Looks it serves, with runs/day and runtime, in a one-sentence
+  "why". A **Dashboards affected** summary shows the covered DB work per dashboard.
 - **Wide** tables roll up many dimensions so one table answers many queries. **Scoped** tables
   match one popular query exactly, filters included.
 - **Verified sizing (optional).** Real warehouse row counts confirm each table is much smaller
@@ -58,8 +61,6 @@ flowchart LR
 - **enrich** fetches the explore's LookML metadata and can optionally probe field cardinality.
 - **analyze** groups queries into shapes and classifies measures.
 - **propose** picks the tables that cover the most DB work.
-- **triage** (optional, first) ranks explores by DB runtime when you don't know which
-  one to plan.
 - **estimate** measures real row counts and trims tables that are too big. On BigQuery
   it also prices query and build bytes with free dry runs (net bytes and payback per table).
 - **validate** generates SQL for each table's queries (no warehouse queries) and checks
@@ -88,7 +89,6 @@ tests and SQL Runner queries are excluded by default.
 
 | Command | System Activity queries | Warehouse queries |
 |---|---|---|
-| `triage` | 3 | 0 |
 | `ingest` | `2 × ceil(days / chunk_days)`: history + sources chunks (default 26) | 0 |
 | `enrich --probe-cardinality` | 0 | candidate fields (+1 base count without BigQuery metadata) |
 | `estimate --yes` | 0 | ≤ `--max-queries` (default 60), plus free dry runs for the cost model |
@@ -99,8 +99,9 @@ Each warehouse query is a single `SELECT COUNT(*)` run through SQL Runner. Probe
 batches are priced by dry run first (`--price-only` only prices them) and stop before running
 if they'd exceed `--max-scan-gb` (default 1 TB). On BigQuery, `enrich` also runs 3 tiny
 `INFORMATION_SCHEMA` queries to read partitioning. `analyze`,
-`propose` and `report` are fully offline. The bundled example used 13 System Activity
-queries, 7 estimate warehouse queries and 44 free cost-model dry runs. Full details
+`propose` and `report` are fully offline. The bundled example used 26 System Activity
+queries (13 history + 13 sources chunks), 3 `INFORMATION_SCHEMA` queries, 2 estimate
+warehouse queries and 44 free cost-model dry runs. Full details
 are in the [CLI reference](docs/cli-reference.md#what-talks-to-looker).
 
 ## Example output
@@ -109,18 +110,32 @@ From the bundled `gaming` / `events` example (90 days, BigQuery, 3.65 billion-ro
 
 | Distinct queries | Total runs | DB runs / runtime | Covered by 10 tables (strict · optimistic) | Net bytes (90 days, daily builds) |
 |---|---|---|---|---|
-| 198 | 2,650 | 572 / 106,083.9s | 42.5% of runs · 47.2% of runtime (44.9% · 50.5%) | 8.8 TB |
+| 244 | 2,719 | 572 / 106,083.9s | 48.3% of runs · 52.0% of runtime (50.7% · 55.3%) | 9.8 TB |
 
 | # | Name | Type | Dims | Measures | Filters | Marginal DB runs | Est. rows | Bytes/run → table | Confidence |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | `events__date__wide` | wide | 4 | 8 | 0 | 101 | 5,130 | 23.7 GB → 10.0 MB | needs dev check (ignored_parameter, multi_timezone) |
+| 1 | `events__date__wide` | wide | 6 | 9 | 0 | 134 | 619,379 | 26.0 GB → 127.6 MB | needs dev check (ignored_parameter, multi_timezone) |
 | 2 | `events__date__scoped_number_of_new_users` | scoped | 1 | 1 | 3 | 13 | 59 | 52.5 GB → 10.0 MB | needs dev check (ignored_parameter) |
 | 3 | `events__none__scoped_number_of_users` | scoped | 2 | 2 | 4 | 16 | 124 | 58.9 GB → 10.0 MB | needs dev check (ignored_parameter) |
+
+Each table explains who it helps. For `events__date__wide`:
+
+> **Why:** Serves 8 queries on *Game Monetization* (0.83 runs/day) and 5 queries on
+> *Daily Pulse* (0.58 runs/day), plus 3 more source(s); avg 143 s per DB run; replaces
+> ~26.0 GB/run with ~127.6 MB.
+
+**Dashboards affected** (top 2):
+
+| Dashboard | Tables | Covered DB runs | Covered DB runtime |
+|---|---|---|---|
+| Daily Pulse | all 10 tables | 186.0 | 43,446.4s |
+| Game Monetization | `events__date__wide`, `events__none__scoped_percent_spenders` | 82.0 | 10,670.8s |
 
 ## Docs
 
 - [CLI reference](docs/cli-reference.md): commands, options, exit codes, artifacts, config keys,
-  and Looker call counts.
+  and Looker call counts. More commands: `validate` (check that Looker picks each table) and
+  `triage` (rank explores by DB runtime).
 - Example run: [README](docs/references/examples/gaming_events/README.md) ·
   [agg_plan.md](docs/references/examples/gaming_events/agg_plan.md) ·
   [agg_plan.json](docs/references/examples/gaming_events/agg_plan.json) ·

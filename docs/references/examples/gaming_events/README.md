@@ -3,28 +3,28 @@
 This is a real `aggplan` run against a sample mobile-gaming LookML model, **`gaming`**,
 and its **`events`** explore (BigQuery), with **default thresholds**:
 
-- a **90-day** System Activity window (7-day chunks: 13 System Activity queries)
+- a **90-day** window: 26 System Activity queries (13 history chunks + 13 sources chunks
+  for per-dashboard attribution, 7 days each)
 - BigQuery partition metadata (3 small `INFORMATION_SCHEMA` queries during `enrich`)
 - the cardinality probe from an earlier run, reused because the source data is a static
   export (not re-run here)
-- **`estimate --yes`**: 7 warehouse COUNT queries, about 282 GB scanned (the first batch
-  was priced at 261 GB by dry run first), plus **44 free dry runs** for the cost model
-
-This run predates per-dashboard attribution, so its tables have no `serves` / `why`
-yet; a re-run adds them (one more System Activity query per `ingest` chunk).
+- **`estimate --yes`**: 2 warehouse COUNT queries in this run (counts from earlier runs
+  are reused; about 299 GB scanned in total, including a growth size check), plus
+  **44 free dry runs** for the cost model
 
 All sizes use binary units, as everywhere in aggplan (GB = 1024³ bytes, TB = 1024⁴).
 
-The workload had 198 distinct queries and 2,650 total runs. Of those, 572 were DB runs
+The workload had 244 distinct queries and 2,719 total runs. Of those, 572 were DB runs
 totalling 106,084 s of DB runtime: about 185 s per DB run, from slow dashboard tiles. 34
 query shapes were eligible (493 DB runs, 97,943 s). The base table has
 **3,654,795,534 rows** (971.8 GB). The 10x reduction rule would allow 365 million rows, so
 the binding wide-table cap is `max_rows_wide` = **5,000,000**.
 
-**Result:** 10 tables (1 wide + 9 scoped) cover **42.5% of DB runs** and **47.2% of DB
-runtime** under the strict rules. The optimistic figure is **44.9% / 50.5%**. Over the 90
-days, at daily builds, they would avoid about **9.7 TB** of query bytes and cost about
-**896 GB** of build bytes, a net of about **8.8 TB**.
+**Result:** 10 tables (1 wide + 9 scoped) cover **48.3% of DB runs** and **52.0% of DB
+runtime** under the strict rules. The optimistic figure is **50.7% / 55.3%**. Over the 90
+days, at daily builds, they would avoid about **10.7 TB** of query bytes and cost about
+**978 GB** of build bytes, a net of about **9.8 TB**. Most of that benefit lands on two
+dashboards, *Daily Pulse* and *Game Monetization*.
 
 Equivalent commands:
 
@@ -38,11 +38,37 @@ aggplan estimate --profile <profile> --port 443 -m gaming -e events --yes   # si
 
 `propose` and `estimate` write all three files below.
 
+## Who each table serves
+
+`ingest` records where every query ran from (dashboard, LookML dashboard, Look, Explore or
+API). Each table then lists the dashboards it serves (`serves`) and gets a one-sentence
+**Why**. For the wide table, `events__date__wide`:
+
+> Serves 8 queries on *Game Monetization* (0.83 runs/day) and 5 queries on *Daily Pulse*
+> (0.58 runs/day), plus 3 more source(s); avg 143 s per DB run; replaces ~26.0 GB/run with
+> ~127.6 MB.
+
+The "3 more" are the LookML versions of the same two dashboards
+(`gaming::game_monetization`, `gaming::daily_pulse`) and one API source. **Dashboards
+affected** in [agg_plan.md](agg_plan.md) adds up the tables' marginal coverage per
+dashboard, so nothing is counted twice:
+
+| Dashboard | Tables | Covered DB runs | Covered DB runtime |
+|---|---|---|---|
+| Daily Pulse | all 10 | 186 | 43,446 s |
+| Game Monetization | `events__date__wide`, `events__none__scoped_percent_spenders` | 82 | 10,671 s |
+| `gaming::game_monetization` (LookML dashboard) | `events__date__wide` | 5 | 814 s |
+| `gaming::daily_pulse` (LookML dashboard) | `events__date__wide` | 1 | 212 s |
+
+Each of the nine scoped tables serves one *Daily Pulse* KPI tile. Table 9 also serves a
+*Game Monetization* tile, and table 4 also serves one API query. This gives a stakeholder
+a direct way to judge each table: "this table makes that tile fast".
+
 ## What this example shows
 
-- **Strict vs optimistic coverage.** Strict coverage (42.5% / 47.2%) follows Looker's
+- **Strict vs optimistic coverage.** Strict coverage (48.3% / 52.0%) follows Looker's
   documented matching rules: the same timezone, and for exact-match measures the same
-  dimensions, measures and filters. Optimistic coverage (44.9% / 50.5%) also counts
+  dimensions, measures and filters. Optimistic coverage (50.7% / 55.3%) also counts
   exact-match queries that use only a subset of a table's measures, or other values of
   parameters that no field reads. Quote the strict number. Treat the gap as what a
   Development Mode check might add.
@@ -52,13 +78,12 @@ aggplan estimate --profile <profile> --port 443 -m gaming -e events --yes   # si
   (`timezone` left unset). The wide table's note says that 7 runs (1,019.7 s) in
   `America/Los_Angeles` are not covered by it. Those runs were too few to earn a
   per-timezone copy.
-- **Match confidence.** All 10 tables are `needs_dev_check`, because almost every
-  dashboard tile passes a `drill_by` parameter that its own fields never read
-  (`ignored_parameter`). The exact-match scoped tables bake the observed `drill_by` value
-  into their `filters`, so they mirror the dashboard's query. The wide table is also
-  `multi_timezone`, and table 4 is `exact_measure_subset` (more queries would match if
-  Looker accepts subset measures). Validate them on a dev branch before relying on the
-  numbers.
+- **Match confidence.** All 10 tables are `needs_dev_check`. Almost every dashboard tile
+  passes a `drill_by` parameter that its own fields never read (`ignored_parameter`).
+  The exact-match scoped tables bake the observed `drill_by` value into their `filters`,
+  so they mirror the dashboard's query. The wide table is also `multi_timezone`. Table 4
+  is `exact_measure_subset`: more queries would match if Looker accepted subset measures.
+  Validate these tables on a dev branch before relying on the numbers.
 - **`always_filter`:** the explore has an `always_filter` on `events.event_date` (default
   "last 7 days"), but the data is a fixed historical export. Sizing queries neutralize
   always_filter defaults so they count all the data. Required fields become dimensions in
@@ -80,32 +105,32 @@ the 10 tables, plus one representative query for each of the 34 shapes. From
 
 | Query bytes avoided | Build bytes | Net |
 |---|---|---|
-| 10,645,437,837,270 B (9.7 TB) | 962,290,704,179 B (896.2 GB) | **9,683,147,133,091 B (8.8 TB)** |
+| 11,801,698,037,313 B (10.7 TB) | 1,050,035,939,992 B (977.9 GB) | **10,751,662,097,321 B (9.8 TB)** |
 
-Example, table 1 `events__date__wide` (5,130 rows):
+Example, table 1 `events__date__wide` (6 dimensions, 619,379 rows):
 
-- Its queries scan about 23.7 GB per run. Reading the table costs at most 10 MB, BigQuery's
-  minimum per table read.
-- Over its 101 marginal DB runs that avoids about 2.3 TB.
-- A full build scans 180.6 GB. With `increment_key: events.event_date` and
-  `increment_offset: 3`, each incremental rebuild scans about 2.6 GB (4 of 273 daily
-  partitions). 90 daily builds therefore cost about 416 GB, for a net of about 1.9 TB.
-- It serves about 1.1 runs per build. One build pays for itself after 1 run
+- Its queries scan about 26.0 GB per run. Reading the table costs about 127.6 MB.
+- Over its 134 marginal DB runs that avoids about 3.4 TB.
+- A full build scans 216.1 GB. With `increment_key: events.event_date` and
+  `increment_offset: 3`, each incremental rebuild scans about 3.2 GB (4 of 273 daily
+  partitions). 90 daily builds therefore cost about 498 GB, for a net of about 2.9 TB.
+- It serves about 1.5 runs per build. One build pays for itself after 1 run
   (`payback_runs_per_build`).
 
 The nine scoped tables bake in a closed past date range (`2023/01/01 to 2023/03/01`), so
-their data never changes. They get no `increment_key` and are costed as a single build.
-The ones with a date dimension also get a note to build them once.
-Table 2, for example, scans 52.5 GB to build and avoids about 682 GB.
+their data never changes. They get no `increment_key` and are costed as a single build;
+the ones with a date dimension also get a note to build them once. Table 2, for example,
+scans 52.5 GB to build and avoids about 682 GB.
 
-The **Coverage curve** in [agg_plan.md](agg_plan.md) shows how coverage grows:
+The **Coverage curve** in [agg_plan.md](agg_plan.md) shows how coverage builds up:
 
-- The wide table reaches 13.2% of DB runtime on its own.
-- Each scoped table then adds about 3.6 to 4.1 points, up to 47.2%.
+- The wide table alone reaches 18.1% of DB runtime.
+- Each scoped table then adds about 3.5 to 4.1 points, up to 52.0%.
 - Every scoped table adds only 0.14 to 0.24 DB runs per day, so each is flagged
   `low_usage` (below `thresholds.min_runs_per_day` = 0.5).
-- Here they still pay for themselves, because a single build is cheap compared with the
-  bytes those slow tiles scan. On live data with daily rebuilds that may not hold.
+
+Here the scoped tables still pay for themselves, because a single build is cheap compared
+with the bytes those slow tiles scan. On live data with daily rebuilds that may not hold.
 
 ## Partition awareness (BigQuery)
 
@@ -115,11 +140,11 @@ The **Coverage curve** in [agg_plan.md](agg_plan.md) shows how coverage grows:
   so no COUNT query was needed.
 - **Pricing:** every sizing batch is priced by dry run before it runs. On this explore,
   an earlier `--price-only` priced the probe at 11 queries / 586.25 GB (56.58 GB with
-  `--sizing-window-days 30`). Both runs stayed under the default 1000 GB `--max-scan-gb`.
+  `--sizing-window-days 30`). Every run stayed under the default 1000 GB `--max-scan-gb`.
 - **Materialization:** only the wide table gets `increment_key: events.event_date`
-  (`increment_offset: 3` = 3 late-arrival days at date grain). All tables are tiny
-  compared with the ~1 GB-per-partition threshold, so no `partition_keys` /
-  `cluster_keys` are suggested.
+  (`increment_offset: 3` = 3 late-arrival days at date grain). Even the wide table
+  amounts to only ~0.6 MB per daily partition, far below the ~1 GB-per-partition
+  threshold, so no `partition_keys` / `cluster_keys` are suggested.
 
 ## Next step: validate
 
@@ -139,7 +164,7 @@ developer, or have the branch with the aggregate tables checked out.
 
 | File | What it is | How to read it |
 |---|---|---|
-| [agg_plan.md](agg_plan.md) | Human-readable report | Start here. Read the **Summary** (strict and optimistic coverage, bytes, timezones), then **Recommended aggregate tables** (each with dimensions, measures, filters, match confidence, cost/benefit and developer notes), the **Coverage curve**, then the uncovered shapes, nearest misses and excluded queries. |
+| [agg_plan.md](agg_plan.md) | Human-readable report | Start here. Read the **Summary** (strict and optimistic coverage, bytes, timezones), then **Recommended aggregate tables** (each with a **Why**, dimensions, measures, filters, match confidence, cost/benefit and developer notes), the **Coverage curve** and **Dashboards affected**, then the uncovered shapes, nearest misses and excluded queries. |
 | [agg_plan.json](agg_plan.json) | Machine-readable plan (`schema_version` 1) | The source of truth for tools and agents. See the [output schema](../../../../src/aggplan/skills/looker-aggregate-awareness/references/output-schema.md), or run `aggplan schema`. |
 | [agg_plan.csv](agg_plan.csv) | One row per recommended table | Import into a spreadsheet to track implementation. Multi-value cells are newline-separated. |
 
@@ -149,6 +174,8 @@ Key terms:
   higher-priority tables.
 - **Strict / optimistic coverage**: see above, or the
   [CLI reference](../../../cli-reference.md#the-workload-being-analyzed).
+- **Serves / Dashboards affected**: each table's covered DB runs, split over the
+  dashboards, Looks and other sources whose queries it answers.
 - **Bytes/run → table** compares the dry-run bytes of the queries a table takes over with
   the bytes needed to read the table. The row-based reduction factor compares rows with
   the full base table and is not a speed-up.

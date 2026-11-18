@@ -1,22 +1,22 @@
 # Aggregate awareness plan: `gaming/events`
 
-Generated 2026-11-18T19:07:09+00:00 · window 90 days (2026-08-21 → 2026-11-19, end exclusive) · dialect `bigquery_standard_sql` · schema v1
+Generated 2026-11-18T19:41:31+00:00 · window 90 days (2026-08-21 → 2026-11-19, end exclusive) · dialect `bigquery_standard_sql` · schema v1
 
 ## Summary
 
 | Metric | Value |
 |---|---|
-| Distinct queries | 198 |
+| Distinct queries | 244 |
 | Query shapes (eligible) | 34 |
-| Total runs (incl. cache) | 2,650 |
+| Total runs (incl. cache) | 2,719 |
 | DB runs / DB runtime | 572 / 106,083.9s |
 | Eligible DB runs / runtime | 493 / 97,943.0s |
-| **Covered by plan (strict)** | **243 runs (42.5%) · 50,062.6s (47.2%)** |
-| Covered (optimistic, if dev checks pass) | 257 runs (44.9%) · 53,564.4s (50.5%) |
+| **Covered by plan (strict)** | **276 runs (48.3%) · 55,208.6s (52.0%)** |
+| Covered (optimistic, if dev checks pass) | 290 runs (50.7%) · 58,710.4s (55.3%) |
 | Base table rows | 3,654,795,534 |
 | Wide-table row cap | 5,000,000 |
 | Recommended tables | 10 |
-| Query bytes avoided / build bytes / net (90 days, daily builds) | 9.7 TB / 896.2 GB / **8.8 TB** |
+| Query bytes avoided / build bytes / net (90 days, daily builds) | 10.7 TB / 977.9 GB / **9.8 TB** |
 
 > **Strict** coverage follows Looker's documented matching rules (same timezone; exact-match queries need identical dimensions, measures and filters) and leaves out tables that can't work with access filters. **Optimistic** also counts exact-match queries that use a subset of a table's measures or other values of unread parameters, plus access-filter tables: check those in Development Mode (SQL tab).
 
@@ -24,7 +24,7 @@ Generated 2026-11-18T19:07:09+00:00 · window 90 days (2026-08-21 → 2026-11-19
 
 | Timezone | Queries | DB runs | DB runtime | Share |
 |---|---|---|---|---|
-| (connection default) | 173 | 544 | 103,808.0s | 97.9% |
+| (connection default) | 219 | 544 | 103,808.0s | 97.9% |
 | `America/Los_Angeles` | 10 | 12 | 2,072.6s | 2.0% |
 | `UTC` | 15 | 16 | 203.3s | 0.2% |
 
@@ -45,7 +45,7 @@ Generated 2026-11-18T19:07:09+00:00 · window 90 days (2026-08-21 → 2026-11-19
 
 | # | Name | Type | Domain | Grain | Timezone | Dims | Measures | Filters | Marginal DB runs | Marginal DB runtime | Runs/day | Est. rows | Bytes/run → table (or rows vs base) | Confidence |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `events__date__wide` | wide | events | date | unset | 4 | 8 | 0 | 101 | 14,008.5s | 1.12 | 5,130 (estimate) | 23.7 GB → 10.0 MB | needs dev check (ignored_parameter, multi_timezone) |
+| 1 | `events__date__wide` | wide | events | date | unset | 6 | 9 | 0 | 134 | 19,154.5s | 1.49 | 619,379 (estimate) | 26.0 GB → 127.6 MB | needs dev check (ignored_parameter, multi_timezone) |
 | 2 | `events__date__scoped_number_of_new_users` | scoped | events | date | unset | 1 | 1 | 3 | 13 | 4,361.6s | 0.14 ⚠ low | 59 (estimate) | 52.5 GB → 10.0 MB | needs dev check (ignored_parameter) |
 | 3 | `events__none__scoped_number_of_users` | scoped | events | — | unset | 2 | 2 | 4 | 16 | 4,239.8s | 0.18 ⚠ low | 124 (estimate) | 58.9 GB → 10.0 MB | needs dev check (ignored_parameter) |
 | 4 | `events__date__scoped_number_of_users` | scoped | events | date | unset | 1 | 2 | 3 | 14 | 4,093.3s | 0.16 ⚠ low | 59 (estimate) | 52.5 GB → 10.0 MB | needs dev check (exact_measure_subset, ignored_parameter) |
@@ -58,27 +58,31 @@ Generated 2026-11-18T19:07:09+00:00 · window 90 days (2026-08-21 → 2026-11-19
 
 ### 1. `events__date__wide` (wide)
 
-Covers 8 shapes / 11 filter variants · 101 DB runs · 14,008.5s DB runtime (marginal: 101 runs, 14,008.5s; optimistic: 101 runs, 14,008.5s)
+Covers 11 shapes / 17 filter variants · 134 DB runs · 19,154.5s DB runtime (marginal: 134 runs, 19,154.5s; optimistic: 134 runs, 19,154.5s)
+
+**Why:** Serves 8 queries on *Game Monetization* (0.83 runs/day) and 5 queries on *Daily Pulse* (0.58 runs/day), plus 3 more source(s); avg 143 s per DB run; replaces ~26.0 GB/run with ~127.6 MB.
 
 Match confidence: **needs dev check (ignored_parameter, multi_timezone)**
 
-Usage: 1.12 marginal DB runs/day · avg 138.7s DB runtime per run
+Usage: 1.49 marginal DB runs/day · avg 142.9s DB runtime per run
 
-Rows vs full base table (not a speed-up): 712,436x fewer
+Rows vs full base table (not a speed-up): 5,901x fewer
 
 **Cost / benefit (dry runs)**
 
 | | |
 |---|---|
-| Bytes per run before → after | 23.7 GB → 10.0 MB |
-| Query bytes avoided (window) | 2.3 TB (101 priced DB runs) |
-| Build bytes: full / incremental | 180.6 GB / 2.6 GB |
-| Builds in window / build bytes | 90.0 / 416.1 GB |
-| **Net bytes** | **1.9 TB** |
-| Runs per build / runs needed to pay back a build | 1.12 / 1 |
+| Bytes per run before → after | 26.0 GB → 127.6 MB |
+| Query bytes avoided (window) | 3.4 TB (134 priced DB runs) |
+| Build bytes: full / incremental | 216.1 GB / 3.2 GB |
+| Builds in window / build bytes | 90.0 / 497.8 GB |
+| **Net bytes** | **2.9 TB** |
+| Runs per build / runs needed to pay back a build | 1.49 / 1 |
 
 **Dimensions**
 ```
+events.ad_network
+events.country
 events.event_date
 events.game_name
 events.iap_purchase_tier
@@ -86,6 +90,7 @@ events.install_group
 ```
 **Measures**
 ```
+events.number_of_ads_shown
 events.number_of_iap_purchases
 events.return_on_ad_spend
 events.total_ad_revenue
@@ -106,12 +111,14 @@ increment_offset: 3
 - Includes fields required by always_filter/conditionally_filter/access filters: events.event_date
 - Queries also pass parameter(s) events.drill_by that none of their fields read; confirm on a dev branch that Looker still picks this table (SQL tab comment) when they are present.
 - Includes building-block measures events.total_install_spend, events.total_revenue, events.total_revenue_from_paid_users (for number measures events.return_on_ad_spend, events.total_revenue_after_UA)
-- Small partitions (~0.0 MB per date partition, from 5,130 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned). increment_key events.event_date still lets Looker rebuild only recent data.
-Example query ids: 1242, 43, 1254, 4714, 18673
+- Small partitions (~0.6 MB per date partition, from 619,379 rows x the base table's average row size): no partition_keys/cluster_keys (below warehouse.partition_min_gb = 1 GB; BigQuery recommends clustering over partitioning for small partitions, and Looker can only cluster BigQuery aggregate tables that are partitioned). increment_key events.event_date still lets Looker rebuild only recent data.
+Example query ids: 1242, 43, 1254, 146105, 18673
 
 ### 2. `events__date__scoped_number_of_new_users` (scoped)
 
 Covers 1 shapes / 1 filter variants · 13 DB runs · 4,361.6s DB runtime (marginal: 13 runs, 4,361.6s; optimistic: 13 runs, 4,361.6s)
+
+**Why:** Serves 1 query on *Daily Pulse* (0.14 runs/day); avg 336 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.
 
 Match confidence: **needs dev check (ignored_parameter)**
 
@@ -158,6 +165,8 @@ Example query ids: 1255
 ### 3. `events__none__scoped_number_of_users` (scoped)
 
 Covers 1 shapes / 1 filter variants · 16 DB runs · 4,239.8s DB runtime (marginal: 16 runs, 4,239.8s; optimistic: 16 runs, 4,239.8s)
+
+**Why:** Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 265 s per DB run; replaces ~58.9 GB/run with ~10.0 MB.
 
 Match confidence: **needs dev check (ignored_parameter)**
 
@@ -206,6 +215,8 @@ Example query ids: 1246
 
 Covers 1 shapes / 1 filter variants · 14 DB runs · 4,093.3s DB runtime (marginal: 14 runs, 4,093.3s; optimistic: 41 runs, 11,956.7s)
 
+**Why:** Serves 1 query on *Daily Pulse* (0.14 runs/day) and 2 queries on API (api4) (0.011 runs/day); avg 292 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.
+
 Match confidence: **needs dev check (exact_measure_subset, ignored_parameter)**
 
 Usage: 0.16 marginal DB runs/day · avg 292.4s DB runtime per run
@@ -253,6 +264,8 @@ Example query ids: 1235
 
 Covers 1 shapes / 1 filter variants · 16 DB runs · 4,077.4s DB runtime (marginal: 16 runs, 4,077.4s; optimistic: 16 runs, 4,077.4s)
 
+**Why:** Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 255 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.
+
 Match confidence: **needs dev check (ignored_parameter)**
 
 Usage: 0.18 marginal DB runs/day · avg 254.8s DB runtime per run
@@ -299,6 +312,8 @@ Example query ids: 1385
 ### 6. `events__none__scoped_average_ad_revenue_per_user` (scoped)
 
 Covers 1 shapes / 1 filter variants · 16 DB runs · 3,950.4s DB runtime (marginal: 16 runs, 3,950.4s; optimistic: 16 runs, 3,950.4s)
+
+**Why:** Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 247 s per DB run; replaces ~53.1 GB/run with ~10.0 MB.
 
 Match confidence: **needs dev check (ignored_parameter)**
 
@@ -350,6 +365,8 @@ Example query ids: 1252
 
 Covers 1 shapes / 1 filter variants · 16 DB runs · 3,866.0s DB runtime (marginal: 16 runs, 3,866.0s; optimistic: 16 runs, 3,866.0s)
 
+**Why:** Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 242 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.
+
 Match confidence: **needs dev check (ignored_parameter)**
 
 Usage: 0.18 marginal DB runs/day · avg 241.6s DB runtime per run
@@ -396,6 +413,8 @@ Example query ids: 1384
 ### 8. `events__date__scoped_d1_retention_rate` (scoped)
 
 Covers 1 shapes / 1 filter variants · 16 DB runs · 3,859.0s DB runtime (marginal: 16 runs, 3,859.0s; optimistic: 16 runs, 3,859.0s)
+
+**Why:** Serves 1 query on *Daily Pulse* (0.18 runs/day); avg 241 s per DB run; replaces ~52.5 GB/run with ~10.0 MB.
 
 Match confidence: **needs dev check (ignored_parameter)**
 
@@ -447,6 +466,8 @@ Example query ids: 1386
 
 Covers 1 shapes / 1 filter variants · 22 DB runs · 3,844.7s DB runtime (marginal: 22 runs, 3,844.7s; optimistic: 22 runs, 3,844.7s)
 
+**Why:** Serves 1 query on *Daily Pulse* (0.17 runs/day) and 1 query on *Game Monetization* (0.078 runs/day); avg 175 s per DB run; replaces ~46.9 GB/run with ~10.0 MB.
+
 Match confidence: **needs dev check (ignored_parameter)**
 
 Usage: 0.24 marginal DB runs/day · avg 174.8s DB runtime per run
@@ -493,6 +514,8 @@ Example query ids: 1253
 ### 10. `events__date__scoped_number_of_new_users_2` (scoped)
 
 Covers 1 shapes / 1 filter variants · 13 DB runs · 3,761.9s DB runtime (marginal: 13 runs, 3,761.9s; optimistic: 13 runs, 3,761.9s)
+
+**Why:** Serves 1 query on *Daily Pulse* (0.14 runs/day); avg 289 s per DB run; replaces ~58.9 GB/run with ~10.0 MB.
 
 Match confidence: **needs dev check (ignored_parameter)**
 
@@ -543,24 +566,35 @@ Cumulative strict coverage as tables are added in priority order. Flat steps mea
 
 | # | Table | Marginal DB runtime | Cumulative DB runtime % | Cumulative DB runs % | Runs/day |
 |---|---|---|---|---|---|
-| 1 | `events__date__wide` | 14,008.5s | 13.2% | 17.7% | 1.12 |
-| 2 | `events__date__scoped_number_of_new_users` | 4,361.6s | 17.3% | 19.9% | 0.14 ⚠ low usage |
-| 3 | `events__none__scoped_number_of_users` | 4,239.8s | 21.3% | 22.7% | 0.18 ⚠ low usage |
-| 4 | `events__date__scoped_number_of_users` | 4,093.3s | 25.2% | 25.2% | 0.16 ⚠ low usage |
-| 5 | `events__none__scoped_d14_retention_rate` | 4,077.4s | 29.0% | 28.0% | 0.18 ⚠ low usage |
-| 6 | `events__none__scoped_average_ad_revenue_per_user` | 3,950.4s | 32.7% | 30.8% | 0.18 ⚠ low usage |
-| 7 | `events__none__scoped_d1_retention_rate` | 3,866.0s | 36.4% | 33.6% | 0.18 ⚠ low usage |
-| 8 | `events__date__scoped_d1_retention_rate` | 3,859.0s | 40.0% | 36.4% | 0.18 ⚠ low usage |
-| 9 | `events__none__scoped_percent_spenders` | 3,844.7s | 43.6% | 40.2% | 0.24 ⚠ low usage |
-| 10 | `events__date__scoped_number_of_new_users_2` | 3,761.9s | 47.2% | 42.5% | 0.14 ⚠ low usage |
+| 1 | `events__date__wide` | 19,154.5s | 18.1% | 23.4% | 1.49 |
+| 2 | `events__date__scoped_number_of_new_users` | 4,361.6s | 22.2% | 25.7% | 0.14 ⚠ low usage |
+| 3 | `events__none__scoped_number_of_users` | 4,239.8s | 26.2% | 28.5% | 0.18 ⚠ low usage |
+| 4 | `events__date__scoped_number_of_users` | 4,093.3s | 30.0% | 30.9% | 0.16 ⚠ low usage |
+| 5 | `events__none__scoped_d14_retention_rate` | 4,077.4s | 33.9% | 33.7% | 0.18 ⚠ low usage |
+| 6 | `events__none__scoped_average_ad_revenue_per_user` | 3,950.4s | 37.6% | 36.5% | 0.18 ⚠ low usage |
+| 7 | `events__none__scoped_d1_retention_rate` | 3,866.0s | 41.2% | 39.3% | 0.18 ⚠ low usage |
+| 8 | `events__date__scoped_d1_retention_rate` | 3,859.0s | 44.9% | 42.1% | 0.18 ⚠ low usage |
+| 9 | `events__none__scoped_percent_spenders` | 3,844.7s | 48.5% | 46.0% | 0.24 ⚠ low usage |
+| 10 | `events__date__scoped_number_of_new_users_2` | 3,761.9s | 52.0% | 48.3% | 0.14 ⚠ low usage |
+
+## Dashboards affected
+
+DB runs and runtime from each dashboard that the plan covers (strict, summed over the tables' marginal coverage, so nothing is counted twice).
+
+| Dashboard | Tables | Covered DB runs | Covered DB runtime |
+|---|---|---|---|
+| Daily Pulse (id 19) | `events__date__wide`, `events__date__scoped_number_of_new_users`, `events__none__scoped_number_of_users`, `events__date__scoped_number_of_users`, `events__none__scoped_d14_retention_rate`, `events__none__scoped_average_ad_revenue_per_user`, `events__none__scoped_d1_retention_rate`, `events__date__scoped_d1_retention_rate`, `events__none__scoped_percent_spenders`, `events__date__scoped_number_of_new_users_2` | 186.0 | 43,446.4s |
+| Game Monetization (id 18) | `events__date__wide`, `events__none__scoped_percent_spenders` | 82.0 | 10,670.8s |
+| gaming::game_monetization (LookML dashboard) | `events__date__wide` | 5.0 | 813.9s |
+| gaming::daily_pulse (LookML dashboard) | `events__date__wide` | 1.0 | 212.3s |
 
 ## Approximate count-distinct opportunities
 
 - `events.number_of_users` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_users would let wide tables roll it up (~2% error), covering up to 89 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
 - `events.number_of_new_users` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_new_users would let wide tables roll it up (~2% error), covering up to 59 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
 - `events.number_of_spenders` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_spenders would let wide tables roll it up (~2% error), covering up to 63 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
-- `events.d7_eligible_users` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_eligible_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
 - `events.d7_retained_users` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_retained_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
+- `events.d7_eligible_users` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.d7_eligible_users would let wide tables roll it up (~2% error), covering up to 16 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
 - `events.number_of_sesssions` (count_distinct): bigquery_standard_sql supports HyperLogLog: setting allow_approximate_optimization: yes on events.number_of_sesssions would let wide tables roll it up (~2% error), covering up to 14 more DB runs. Then add it to aggplan.yaml analyze.approximate_measures and re-run propose.
 
 ## Top uncovered shapes
@@ -581,7 +615,7 @@ Cumulative strict coverage as tables are added in priority order. Flat steps mea
 | `events.event_date` | `events.average_ad_revenue_per_user`<br>`events.average_iap_revenue_per_user` | `events.event_date`<br>`events.game_name` | exact | 14 | 2,404.3s | exact-match; not selected within max_tables / target_coverage |
 | `events.retention_day` | `events.percent_spenders`<br>`events.total_iap_revenue` | `events.event_date`<br>`events.game_name`<br>`events.retention_day` | exact | 14 | 2,296.8s | exact-match; not selected within max_tables / target_coverage |
 | — | `events.transactions_per_spender` | `events.event_date`<br>`events.game_name` | exact | 14 | 2,121.9s | exact-match; not selected within max_tables / target_coverage |
-| `events.ad_network` | `events.number_of_ads_shown`<br>`events.total_ad_revenue` | `events.event_date`<br>`events.game_name` | exact | 11 | 1,905.7s | exact-match; not selected within max_tables / target_coverage |
+| — | `events.percent_spenders` | `events.event_date`<br>`events.game_name` | exact | 2 | 408.6s | exact-match measures; each filter variant below scoped threshold (50 DB runs / 1,061s DB runtime) |
 
 ## Nearest misses (below min_runs_any)
 
@@ -604,11 +638,11 @@ Shapes with fewer than 5 DB runs are not considered. Setting `min_runs_any` to t
 
 | Reason | Queries | DB runs | DB runtime | Examples (query id) |
 |---|---|---|---|---|
-| below_threshold | 40 | 60 | 7,764.8s | 141886, 141884, 141895, 141897, 141899 |
+| below_threshold | 41 | 60 | 7,764.8s | 141886, 141884, 141895, 141897, 141899 |
 | liquid | 16 | 17 | 221.6s | 143744 (events.drill_field), 143750 (events.drill_field), 143752 (events.drill_field), 143984 (events.drill_field), 143985 (events.drill_field) |
 | custom_field_or_unknown | 2 | 2 | 154.5s | 143988 (ltv_ads), 18671 (events.is_top_10_country) |
-| dimension_only | 44 | 0 | 0.0s | 143717, 145921, 145923, 145925, 145927 |
-| detail_level | 3 | 0 | 0.0s | 145943 (events.unique_event_id), 145967 (events.unique_event_id), 145988 (user_facts.user_id) |
+| dimension_only | 49 | 0 | 0.0s | 143717, 145921, 145923, 145925, 145927 |
+| detail_level | 3 | 0 | 0.0s | 145943 (events.unique_event_id), 145967 (events.unique_event_id), 145988 (session_facts.unique_session_id) |
 
 ## Developer checklist
 
